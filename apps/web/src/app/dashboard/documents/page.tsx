@@ -1,15 +1,24 @@
 "use client";
 
-import { Download, FileText, Send, Upload } from "lucide-react";
+import { Download, FileText, Send, Trash2, Upload } from "lucide-react";
 import type React from "react";
 import { useEffect, useState } from "react";
+import { ConfirmDialog } from "@/components/confirm-dialog";
 import { PageHeader } from "@/components/page-header";
 import { isoDateTime } from "@/components/resource-manager";
+import { TableSkeleton } from "@/components/skeleton";
+import { useToast } from "@/components/toast-provider";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { apiFetch, clientAuth, createResource } from "@/lib/api";
+import {
+  apiFetch,
+  clientAuth,
+  createResource,
+  deleteResource,
+} from "@/lib/api";
 import { downloadCsv } from "@/lib/csv";
+import { readToken } from "@/lib/session";
 
 type DocumentAudience =
   | "DIRECTORS"
@@ -33,24 +42,31 @@ type DocumentItem = {
   };
 };
 
+const MAX_FILE_SIZE_BYTES = 4 * 1024 * 1024; // 4 MB
+
 const audiences: { value: DocumentAudience; label: string }[] = [
-  { value: "COACHES", label: "Coach" },
+  { value: "COACHES", label: "Allenatori" },
   { value: "PLAYERS", label: "Giocatori" },
-  { value: "COACHES_PLAYERS", label: "Coach e giocatori" },
+  { value: "COACHES_PLAYERS", label: "Allenatori e giocatori" },
   { value: "ALL", label: "Tutti" },
   { value: "DIRECTORS", label: "Solo dirigenti" },
 ];
 
 function getRole() {
-  if (typeof window === "undefined") return "";
-  return localStorage.getItem("role") as Role | "";
+  return (readToken("role") ?? "") as Role | "";
+}
+
+function formatFileSize(bytes: number) {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
 function readFile(file: File) {
   return new Promise<string>((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(String(reader.result));
-    reader.onerror = () => reject(new Error("Unable to read file."));
+    reader.onerror = () => reject(new Error("Impossibile leggere il file."));
     reader.readAsDataURL(file);
   });
 }
@@ -71,13 +87,14 @@ function DownloadButton({ document }: { document: DocumentItem }) {
     <Button variant="outline" size="sm" asChild>
       <a href={document.storageKey} download={document.name}>
         <Download className="mr-2 h-4 w-4" />
-        Download
+        Scarica
       </a>
     </Button>
   );
 }
 
 export default function DocumentsPage() {
+  const { notify } = useToast();
   const [documents, setDocuments] = useState<DocumentItem[]>([]);
   const [form, setForm] = useState({
     name: "",
@@ -86,10 +103,21 @@ export default function DocumentsPage() {
   });
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [pendingDelete, setPendingDelete] = useState<DocumentItem | null>(null);
+  const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const role = getRole();
+  const userEmail = (readToken("email") ?? "").toLowerCase();
   const canForward = role === "SUPER_ADMIN" || role === "DIRECTOR";
   const canUpload = canForward || role === "PLAYER";
+
+  function canDeleteDocument(document: DocumentItem) {
+    if (canForward) return true;
+    return (
+      Boolean(userEmail) &&
+      document.uploadedBy.email.toLowerCase() === userEmail
+    );
+  }
 
   async function load() {
     setLoading(true);
@@ -100,7 +128,7 @@ export default function DocumentsPage() {
       setError(
         loadError instanceof Error
           ? loadError.message
-          : "Unable to load documents.",
+          : "Impossibile caricare i documenti.",
       );
     } finally {
       setLoading(false);
@@ -111,10 +139,32 @@ export default function DocumentsPage() {
     void load();
   }, []);
 
+  function handleFileChange(event: React.ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0] ?? null;
+    if (file && file.size > MAX_FILE_SIZE_BYTES) {
+      const message = `Il file supera il limite massimo di 4 MB (${formatFileSize(file.size)}).`;
+      setError(message);
+      notify(message, "error");
+      event.target.value = "";
+      setForm((current) => ({ ...current, file: null }));
+      return;
+    }
+    setError(null);
+    setForm((current) => ({ ...current, file }));
+  }
+
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!form.file) {
-      setError("Select a file first.");
+      const message = "Seleziona prima un file.";
+      setError(message);
+      notify(message, "error");
+      return;
+    }
+    if (form.file.size > MAX_FILE_SIZE_BYTES) {
+      const message = "Il file supera il limite massimo di 4 MB.";
+      setError(message);
+      notify(message, "error");
       return;
     }
 
@@ -132,26 +182,54 @@ export default function DocumentsPage() {
         "document-file",
       ) as HTMLInputElement | null;
       if (fileInput) fileInput.value = "";
+      notify(
+        canForward
+          ? "Documento inoltrato con successo."
+          : "Documento caricato con successo.",
+        "success",
+      );
       await load();
     } catch (saveError) {
-      setError(
+      const message =
         saveError instanceof Error
           ? saveError.message
-          : "Unable to upload document.",
-      );
+          : "Impossibile caricare il documento.";
+      setError(message);
+      notify(message, "error");
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function confirmRemove() {
+    if (!pendingDelete) return;
+    setDeleting(true);
+    setError(null);
+    try {
+      await deleteResource(`/documents/${pendingDelete.id}`);
+      setPendingDelete(null);
+      notify("Documento eliminato.", "success");
+      await load();
+    } catch (deleteError) {
+      const message =
+        deleteError instanceof Error
+          ? deleteError.message
+          : "Impossibile eliminare il documento.";
+      setError(message);
+      notify(message, "error");
+    } finally {
+      setDeleting(false);
     }
   }
 
   return (
     <>
       <PageHeader
-        title="Documents"
+        title="Documenti"
         description={
           canForward
-            ? "Forward documents and information to coaches and players."
-            : "Read shared documents and download files."
+            ? "Inoltra documenti e comunicazioni ad allenatori e giocatori."
+            : "Consulta e scarica i documenti condivisi dalla società."
         }
         action={
           <Button
@@ -159,12 +237,12 @@ export default function DocumentsPage() {
             disabled={documents.length === 0}
             onClick={() =>
               downloadCsv(
-                "documents.csv",
+                "documenti.csv",
                 documents.map((document) => ({
-                  Title: document.name,
-                  Accessibility: audienceLabel(document.audience),
-                  "Uploaded by": uploadedBy(document),
-                  Created: isoDateTime(document.createdAt),
+                  Titolo: document.name,
+                  Visibilità: audienceLabel(document.audience),
+                  "Caricato da": uploadedBy(document),
+                  Data: isoDateTime(document.createdAt),
                 })),
               )
             }
@@ -182,7 +260,7 @@ export default function DocumentsPage() {
             onSubmit={submit}
           >
             <label className="block space-y-2">
-              <span className="text-sm font-medium">Title</span>
+              <span className="text-sm font-medium">Titolo</span>
               <Input
                 value={form.name}
                 onChange={(event) =>
@@ -191,12 +269,12 @@ export default function DocumentsPage() {
                     name: event.target.value,
                   }))
                 }
-                placeholder="Document title"
+                placeholder="Titolo documento"
               />
             </label>
             {canForward && (
               <label className="block space-y-2">
-                <span className="text-sm font-medium">Accessibility</span>
+                <span className="text-sm font-medium">Visibilità</span>
                 <select
                   className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm text-foreground outline-none transition focus:ring-2 focus:ring-ring"
                   value={form.audience}
@@ -216,18 +294,18 @@ export default function DocumentsPage() {
               </label>
             )}
             <label className="block space-y-2">
-              <span className="text-sm font-medium">File</span>
+              <span className="text-sm font-medium">File (max 4 MB)</span>
               <Input
                 id="document-file"
                 type="file"
-                onChange={(event) =>
-                  setForm((current) => ({
-                    ...current,
-                    file: event.target.files?.[0] ?? null,
-                  }))
-                }
+                onChange={handleFileChange}
                 required
               />
+              {form.file && (
+                <p className="text-xs text-muted-foreground">
+                  {form.file.name} ({formatFileSize(form.file.size)})
+                </p>
+              )}
             </label>
             <div className="flex items-end">
               <Button className="w-full" disabled={saving}>
@@ -236,7 +314,7 @@ export default function DocumentsPage() {
                 ) : (
                   <Upload className="mr-2 h-4 w-4" />
                 )}
-                {saving ? "Saving" : canForward ? "Forward" : "Upload"}
+                {saving ? "Salvataggio..." : canForward ? "Inoltra" : "Carica"}
               </Button>
             </div>
           </form>
@@ -245,17 +323,17 @@ export default function DocumentsPage() {
 
       {error && <p className="mb-4 text-sm text-primary">{error}</p>}
       {loading ? (
-        <Card className="p-6 text-sm text-muted-foreground">Loading</Card>
+        <TableSkeleton />
       ) : canForward ? (
         <Card className="overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full min-w-[820px] text-left text-sm">
               <thead className="bg-muted text-muted-foreground">
                 <tr>
-                  <th className="px-4 py-3 font-medium">Title</th>
-                  <th className="px-4 py-3 font-medium">Accessibility</th>
-                  <th className="px-4 py-3 font-medium">Uploaded by</th>
-                  <th className="px-4 py-3 font-medium">Created</th>
+                  <th className="px-4 py-3 font-medium">Titolo</th>
+                  <th className="px-4 py-3 font-medium">Visibilità</th>
+                  <th className="px-4 py-3 font-medium">Caricato da</th>
+                  <th className="px-4 py-3 font-medium">Data</th>
                   <th className="px-4 py-3 font-medium" />
                 </tr>
               </thead>
@@ -266,7 +344,7 @@ export default function DocumentsPage() {
                       className="px-4 py-8 text-center text-muted-foreground"
                       colSpan={5}
                     >
-                      No documents
+                      Nessun documento presente
                     </td>
                   </tr>
                 )}
@@ -280,8 +358,20 @@ export default function DocumentsPage() {
                     <td className="px-4 py-3">
                       {isoDateTime(document.createdAt)}
                     </td>
-                    <td className="px-4 py-3 text-right">
-                      <DownloadButton document={document} />
+                    <td className="px-4 py-3">
+                      <div className="flex items-center justify-end gap-1">
+                        <DownloadButton document={document} />
+                        {canDeleteDocument(document) && (
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            aria-label="Elimina documento"
+                            onClick={() => setPendingDelete(document)}
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </Button>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -299,24 +389,49 @@ export default function DocumentsPage() {
                 </div>
                 <h2 className="text-base font-semibold">{document.name}</h2>
                 <p className="mt-1 text-sm text-muted-foreground">
-                  Shared by {uploadedBy(document)}
+                  Condiviso da {uploadedBy(document)}
                 </p>
                 <p className="text-sm text-muted-foreground">
                   {isoDateTime(document.createdAt)}
                 </p>
               </div>
-              <div className="mt-auto">
+              <div className="mt-auto flex items-center justify-between gap-2">
                 <DownloadButton document={document} />
+                {canDeleteDocument(document) && (
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    aria-label="Elimina documento"
+                    onClick={() => setPendingDelete(document)}
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </Button>
+                )}
               </div>
             </Card>
           ))}
           {documents.length === 0 && (
             <Card className="p-6 text-sm text-muted-foreground">
-              No forwarded documents
+              Nessun documento condiviso
             </Card>
           )}
         </div>
       )}
+      <ConfirmDialog
+        open={Boolean(pendingDelete)}
+        title="Eliminare questo documento?"
+        description={
+          pendingDelete
+            ? `Vuoi eliminare "${pendingDelete.name}"?`
+            : "Questa operazione non può essere annullata."
+        }
+        confirmLabel="Elimina"
+        loading={deleting}
+        onConfirm={() => void confirmRemove()}
+        onCancel={() => {
+          if (!deleting) setPendingDelete(null);
+        }}
+      />
     </>
   );
 }

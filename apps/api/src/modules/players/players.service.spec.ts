@@ -1,0 +1,69 @@
+import { ForbiddenException } from "@nestjs/common";
+import { ConfigService } from "@nestjs/config";
+import { Role } from "@prisma/client";
+import { PrismaService } from "../../prisma/prisma.service";
+import { RequestUser } from "../../shared/auth/request-user.type";
+import { PageQueryDto } from "../../shared/pagination/page-query.dto";
+import { TenantService } from "../../shared/tenant/tenant.service";
+import { PlayersRepository } from "./players.repository";
+import { PlayersService } from "./players.service";
+
+const ORG = "11111111-1111-4111-8111-111111111111";
+
+function userWith(role: Role, sub: string): RequestUser {
+  return { sub, organizationId: ORG, email: "user@example.com", role };
+}
+
+function query() {
+  return Object.assign(new PageQueryDto(), { page: 1, pageSize: 25 });
+}
+
+function setup(playerRecord: { id: string; userId: string | null; parents: { parentId: string }[] }) {
+  const findMany = jest.fn().mockResolvedValue([playerRecord]);
+  const count = jest.fn().mockResolvedValue(1);
+  const findOne = jest.fn().mockResolvedValue(playerRecord);
+
+  const repository = { findMany, count, findOne } as unknown as PlayersRepository;
+  const tenant = { resolveForUserOrSlug: jest.fn().mockResolvedValue(ORG) } as unknown as TenantService;
+  const prisma = {} as PrismaService;
+  const config = {} as ConfigService;
+
+  return {
+    service: new PlayersService(repository, tenant, prisma, config),
+    findMany,
+    count,
+    findOne,
+  };
+}
+
+describe("PlayersService PARENT & PLAYER visibility", () => {
+  const ownPlayer = { id: "p-1", userId: "player-user-1", parents: [{ parentId: "parent-1" }] };
+
+  it("scopes findAll for PLAYER and PARENT and leaves DIRECTOR unscoped", async () => {
+    const { service, findMany, count } = setup(ownPlayer);
+    const q = query();
+
+    await service.findAll(userWith(Role.PLAYER, "player-user-1"), q);
+    expect(findMany).toHaveBeenLastCalledWith(ORG, q, { userId: "player-user-1" });
+    expect(count).toHaveBeenLastCalledWith(ORG, { userId: "player-user-1" });
+
+    await service.findAll(userWith(Role.PARENT, "parent-1"), q);
+    expect(findMany).toHaveBeenLastCalledWith(ORG, q, { parents: { some: { parentId: "parent-1" } } });
+    expect(count).toHaveBeenLastCalledWith(ORG, { parents: { some: { parentId: "parent-1" } } });
+
+    await service.findAll(userWith(Role.DIRECTOR, "dir-1"), q);
+    expect(findMany).toHaveBeenLastCalledWith(ORG, q, undefined);
+    expect(count).toHaveBeenLastCalledWith(ORG, undefined);
+  });
+
+  it("allows PLAYER and linked PARENT on findOne and rejects others", async () => {
+    const { service } = setup(ownPlayer);
+
+    await expect(service.findOne(userWith(Role.PLAYER, "player-user-1"), "p-1")).resolves.toEqual(ownPlayer);
+    await expect(service.findOne(userWith(Role.PARENT, "parent-1"), "p-1")).resolves.toEqual(ownPlayer);
+    await expect(service.findOne(userWith(Role.DIRECTOR, "dir-1"), "p-1")).resolves.toEqual(ownPlayer);
+
+    await expect(service.findOne(userWith(Role.PLAYER, "other-player"), "p-1")).rejects.toThrow(ForbiddenException);
+    await expect(service.findOne(userWith(Role.PARENT, "other-parent"), "p-1")).rejects.toThrow(ForbiddenException);
+  });
+});

@@ -1,4 +1,5 @@
 import { BadRequestException, ForbiddenException, Injectable } from "@nestjs/common";
+import { Prisma, Role } from "@prisma/client";
 import { PrismaService } from "../../prisma/prisma.service";
 import { RequestUser } from "../../shared/auth/request-user.type";
 import { PageQueryDto } from "../../shared/pagination/page-query.dto";
@@ -12,9 +13,10 @@ export class TrainingsService {
 
   async findAll(user: RequestUser, query: PageQueryDto) {
     const organizationId = await this.tenant.resolveForUserOrSlug(user);
+    const where = this.visibilityWhere(user, organizationId);
     const [data, total] = await this.prisma.$transaction([
-      this.prisma.training.findMany({ where: { organizationId }, include: { team: true }, orderBy: { startsAt: "asc" }, skip: (query.page - 1) * query.pageSize, take: query.pageSize }),
-      this.prisma.training.count({ where: { organizationId } })
+      this.prisma.training.findMany({ where, include: { team: true }, orderBy: { startsAt: "asc" }, skip: (query.page - 1) * query.pageSize, take: query.pageSize }),
+      this.prisma.training.count({ where }),
     ]);
     return { data, total, page: query.page, pageSize: query.pageSize };
   }
@@ -28,7 +30,18 @@ export class TrainingsService {
 
   async findOne(user: RequestUser, id: string) {
     const organizationId = await this.tenant.resolveForUserOrSlug(user);
-    return this.prisma.training.findUniqueOrThrow({ where: { id, organizationId }, include: { team: true } });
+    const training = await this.prisma.training.findUniqueOrThrow({ where: { id, organizationId }, include: { team: true } });
+
+    if (user.role === Role.PLAYER || user.role === Role.PARENT) {
+      const allowed = await this.prisma.training.count({
+        where: { id, ...this.visibilityWhere(user, organizationId) },
+      });
+      if (allowed !== 1) {
+        throw new ForbiddenException("You can only view trainings for your team.");
+      }
+    }
+
+    return training;
   }
 
   async update(user: RequestUser, id: string, dto: UpdateTrainingDto) {
@@ -50,6 +63,16 @@ export class TrainingsService {
   async remove(user: RequestUser, id: string) {
     const organizationId = await this.tenant.resolveForUserOrSlug(user);
     return this.prisma.training.delete({ where: { id, organizationId } });
+  }
+
+  private visibilityWhere(user: RequestUser, organizationId: string): Prisma.TrainingWhereInput {
+    if (user.role === Role.PLAYER) {
+      return { organizationId, team: { players: { some: { userId: user.sub } } } };
+    }
+    if (user.role === Role.PARENT) {
+      return { organizationId, team: { players: { some: { parents: { some: { parentId: user.sub } } } } } };
+    }
+    return { organizationId };
   }
 
   private async assertTeamInTenant(organizationId: string, teamId: string) {

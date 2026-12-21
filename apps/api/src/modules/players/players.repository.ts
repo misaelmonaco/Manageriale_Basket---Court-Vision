@@ -7,18 +7,26 @@ import { PageQueryDto } from "../../shared/pagination/page-query.dto";
 export class PlayersRepository {
   constructor(private readonly prisma: PrismaService) {}
 
-  findMany(organizationId: string, query: PageQueryDto) {
+  findMany(organizationId: string, query: PageQueryDto, scopeWhere?: Prisma.PlayerWhereInput) {
+    const where: Prisma.PlayerWhereInput = scopeWhere
+      ? { AND: [{ organizationId }, scopeWhere] }
+      : { organizationId };
+
     return this.prisma.player.findMany({
-      where: { organizationId },
+      where,
       include: { user: { select: { id: true, firstName: true, lastName: true, email: true } }, team: true, parents: true },
       orderBy: { createdAt: "desc" },
       skip: (query.page - 1) * query.pageSize,
-      take: query.pageSize
+      take: query.pageSize,
     });
   }
 
-  count(organizationId: string) {
-    return this.prisma.player.count({ where: { organizationId } });
+  count(organizationId: string, scopeWhere?: Prisma.PlayerWhereInput) {
+    const where: Prisma.PlayerWhereInput = scopeWhere
+      ? { AND: [{ organizationId }, scopeWhere] }
+      : { organizationId };
+
+    return this.prisma.player.count({ where });
   }
 
   findOne(id: string, organizationId: string) {

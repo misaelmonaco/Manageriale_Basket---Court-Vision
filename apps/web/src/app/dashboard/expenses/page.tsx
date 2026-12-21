@@ -5,6 +5,7 @@ import {
   fromCents,
   isoDate,
   toCents,
+  toDateInputValue,
 } from "@/components/resource-manager";
 
 type Expense = {
@@ -19,28 +20,56 @@ type Expense = {
 export default function ExpensesPage() {
   return (
     <ResourceManager<Expense>
-      title="Expenses"
-      description="Director finance controls for club operating costs."
-      actionLabel="Record expense"
+      title="Spese"
+      description="Controllo dei costi operativi della società."
+      actionLabel="Registra spesa"
       endpoint="/expenses"
-      exportFilename="expenses.csv"
-      columns={["Category", "Vendor", "Amount", "Spent at", "Notes"]}
+      exportFilename="spese.csv"
+      columns={["Categoria", "Fornitore", "Importo", "Data spesa", "Note"]}
       createAllowedRoles={["SUPER_ADMIN", "DIRECTOR"]}
       deleteAllowedRoles={["SUPER_ADMIN", "DIRECTOR"]}
       fields={[
-        { name: "category", label: "Category", required: true },
-        { name: "vendor", label: "Vendor", required: true },
+        { name: "category", label: "Categoria", required: true },
+        { name: "vendor", label: "Fornitore", required: true },
         {
           name: "amount",
-          label: "Amount",
+          label: "Importo (€)",
           type: "number",
           min: 0.01,
           step: 0.01,
           required: true,
         },
-        { name: "spentAt", label: "Spent at", type: "date", required: true },
-        { name: "notes", label: "Notes" },
+        { name: "spentAt", label: "Data spesa", type: "date", required: true },
+        { name: "notes", label: "Note" },
       ]}
+      editFields={[
+        { name: "category", label: "Categoria", required: true },
+        { name: "vendor", label: "Fornitore", required: true },
+        {
+          name: "amount",
+          label: "Importo (€)",
+          type: "number",
+          min: 0.01,
+          step: 0.01,
+          required: true,
+        },
+        { name: "spentAt", label: "Data spesa", type: "date", required: true },
+        { name: "notes", label: "Note" },
+      ]}
+      editInitialValues={(expense) => ({
+        category: expense.category,
+        vendor: expense.vendor,
+        amount: (expense.amountCents / 100).toFixed(2),
+        spentAt: toDateInputValue(expense.spentAt),
+        notes: expense.notes ?? "",
+      })}
+      buildEditPayload={(values) => ({
+        category: values.category,
+        vendor: values.vendor,
+        amountCents: toCents(values.amount ?? "0"),
+        spentAt: new Date(values.spentAt ?? "").toISOString(),
+        notes: values.notes ?? "",
+      })}
       buildPayload={(values) => ({
         category: values.category,
         vendor: values.vendor,
@@ -58,11 +87,11 @@ export default function ExpensesPage() {
       ]}
       exportRows={(expenses) =>
         expenses.map((expense) => ({
-          Category: expense.category,
-          Vendor: expense.vendor,
-          Amount: fromCents(expense.amountCents),
-          "Spent at": isoDate(expense.spentAt),
-          Notes: expense.notes ?? "",
+          Categoria: expense.category,
+          Fornitore: expense.vendor,
+          Importo: fromCents(expense.amountCents),
+          "Data spesa": isoDate(expense.spentAt),
+          Note: expense.notes ?? "",
         }))
       }
     />

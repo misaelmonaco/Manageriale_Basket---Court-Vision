@@ -3,6 +3,7 @@
 import { Eye } from "lucide-react";
 import { useState } from "react";
 import { ResourceManager } from "@/components/resource-manager";
+import { useToast } from "@/components/toast-provider";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { apiFetch, clientAuth } from "@/lib/api";
@@ -38,19 +39,26 @@ type OrganizationDetail = Organization & {
 
 function directorName(organization: OrganizationDetail) {
   const director = organization.users[0];
-  return director ? `${director.firstName} ${director.lastName}`.trim() || director.email : "Non assegnato";
+  return director
+    ? `${director.firstName} ${director.lastName}`.trim() || director.email
+    : "Non assegnato";
 }
 
 export default function OrganizationsPage() {
   const [selected, setSelected] = useState<OrganizationDetail | null>(null);
   const [selectedSlug, setSelectedSlug] = useState<string>("");
   const [detailError, setDetailError] = useState<string | null>(null);
+  const { notify } = useToast();
 
   async function selectOrganization(organization: Organization) {
     setDetailError(null);
-    localStorage.setItem("selectedOrganizationId", organization.id);
-    localStorage.setItem("selectedOrganizationSlug", organization.slug);
-    localStorage.setItem("selectedOrganizationName", organization.name);
+    try {
+      localStorage.setItem("selectedOrganizationId", organization.id);
+      localStorage.setItem("selectedOrganizationSlug", organization.slug);
+      localStorage.setItem("selectedOrganizationName", organization.name);
+    } catch {
+      // Proceed even if persistence is blocked in the browser.
+    }
     setSelectedSlug(organization.slug);
     window.dispatchEvent(new Event("branding-updated"));
 
@@ -60,28 +68,30 @@ export default function OrganizationsPage() {
         clientAuth(),
       );
       setSelected(detail);
+      notify(`Società attiva: ${organization.name}`, "info");
     } catch (error) {
-      setDetailError(
+      const message =
         error instanceof Error
           ? error.message
-          : "Unable to load organization details.",
-      );
+          : "Impossibile caricare i dettagli della società.";
+      setDetailError(message);
+      notify(message, "error");
     }
   }
 
   return (
     <>
       <ResourceManager<Organization>
-        title="Organizations"
-        description="Provision and supervise tenant clubs on the platform."
-        actionLabel="New organization"
+        title="Società"
+        description="Crea e supervisiona le società registrate sulla piattaforma."
+        actionLabel="Nuova società"
         endpoint="/organizations"
-        exportFilename="organizations.csv"
-        columns={["Club", "Slug", "Email", "Phone", "Plan"]}
+        exportFilename="societa.csv"
+        columns={["Società", "Slug", "Email", "Telefono", "Piano"]}
         createAllowedRoles={["SUPER_ADMIN"]}
         deleteAllowedRoles={["SUPER_ADMIN"]}
         fields={[
-          { name: "name", label: "Club", required: true },
+          { name: "name", label: "Società", required: true },
           {
             name: "slug",
             label: "Slug",
@@ -89,8 +99,8 @@ export default function OrganizationsPage() {
             placeholder: "basket-roma",
           },
           { name: "email", label: "Email", type: "email" },
-          { name: "phone", label: "Phone" },
-          { name: "subscription", label: "Plan", placeholder: "FREE" },
+          { name: "phone", label: "Telefono" },
+          { name: "subscription", label: "Piano", placeholder: "FREE" },
         ]}
         mapRow={(organization, actions) => [
           <button
@@ -104,11 +114,11 @@ export default function OrganizationsPage() {
           organization.email ?? "",
           organization.phone ?? "",
           organization.subscription,
-          <div key="actions" className="flex items-center gap-1">
+          <div key="actions" className="flex items-center justify-end gap-1">
             <Button
               variant="ghost"
               size="icon"
-              aria-label="Details"
+              aria-label="Dettagli"
               onClick={() => void selectOrganization(organization)}
             >
               <Eye className="h-4 w-4" />
@@ -118,11 +128,11 @@ export default function OrganizationsPage() {
         ]}
         exportRows={(organizations) =>
           organizations.map((organization) => ({
-            Club: organization.name,
+            Società: organization.name,
             Slug: organization.slug,
             Email: organization.email ?? "",
-            Phone: organization.phone ?? "",
-            Plan: organization.subscription,
+            Telefono: organization.phone ?? "",
+            Piano: organization.subscription,
           }))
         }
       />
@@ -135,85 +145,71 @@ export default function OrganizationsPage() {
           <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
             <div>
               <p className="text-xs uppercase text-muted-foreground">
-                Selected organization
+                Società selezionata
               </p>
               <h2 className="text-lg font-semibold">{selected.name}</h2>
               <p className="text-sm text-muted-foreground">{selected.slug}</p>
             </div>
             {selectedSlug && (
               <p className="rounded-md bg-muted px-3 py-2 text-sm">
-                Slug active: {selectedSlug}
+                Slug attivo: {selectedSlug}
               </p>
             )}
           </div>
-          <div className="grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-5">
+          <div className="grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-6">
             <p>
               <span className="text-muted-foreground">Dirigente</span>
               <br />
               {directorName(selected)}
             </p>
             <p>
-              <span className="text-muted-foreground">Users</span>
+              <span className="text-muted-foreground">Utenti</span>
               <br />
               {selected._count.users}
             </p>
             <p>
-              <span className="text-muted-foreground">Teams</span>
+              <span className="text-muted-foreground">Squadre</span>
               <br />
               {selected._count.teams}
             </p>
             <p>
-              <span className="text-muted-foreground">Players</span>
+              <span className="text-muted-foreground">Giocatori</span>
               <br />
               {selected._count.players}
             </p>
             <p>
-              <span className="text-muted-foreground">Coaches</span>
+              <span className="text-muted-foreground">Allenatori</span>
               <br />
               {selected._count.coaches}
             </p>
             <p>
-              <span className="text-muted-foreground">Matches</span>
+              <span className="text-muted-foreground">Partite</span>
               <br />
               {selected._count.matches}
             </p>
           </div>
-          <div className="mt-4 overflow-x-auto">
-            <table className="w-full min-w-[560px] text-left text-sm">
-              <thead className="border-b text-muted-foreground">
-                <tr>
-                  <th className="py-2 pr-4 font-medium">Team</th>
-                  <th className="py-2 pr-4 font-medium">Category</th>
-                  <th className="py-2 pr-4 font-medium">Season</th>
-                  <th className="py-2 pr-4 font-medium">Players</th>
-                  <th className="py-2 pr-4 font-medium">Coaches</th>
-                  <th className="py-2 pr-4 font-medium">Trainings</th>
-                </tr>
-              </thead>
-              <tbody>
+          {selected.teams.length > 0 && (
+            <div className="mt-5 border-t border-border pt-4">
+              <h3 className="mb-3 text-sm font-semibold">Squadre</h3>
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                 {selected.teams.map((team) => (
-                  <tr key={team.id} className="border-b last:border-0">
-                    <td className="py-2 pr-4">{team.name}</td>
-                    <td className="py-2 pr-4">{team.category}</td>
-                    <td className="py-2 pr-4">{team.season}</td>
-                    <td className="py-2 pr-4">{team._count.players}</td>
-                    <td className="py-2 pr-4">{team._count.coaches}</td>
-                    <td className="py-2 pr-4">{team._count.trainings}</td>
-                  </tr>
+                  <div
+                    key={team.id}
+                    className="rounded-md border border-border p-3 text-sm"
+                  >
+                    <p className="font-medium">{team.name}</p>
+                    <p className="text-muted-foreground">
+                      {team.category} - {team.season}
+                    </p>
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      {team._count.players} giocatori • {team._count.coaches}{" "}
+                      allenatori • {team._count.trainings} allenamenti
+                    </p>
+                  </div>
                 ))}
-                {selected.teams.length === 0 && (
-                  <tr>
-                    <td
-                      className="py-6 text-center text-muted-foreground"
-                      colSpan={6}
-                    >
-                      No teams
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
+              </div>
+            </div>
+          )}
         </Card>
       )}
     </>

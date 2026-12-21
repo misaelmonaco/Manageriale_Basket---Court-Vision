@@ -1,6 +1,6 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
-import { Role } from "@prisma/client";
+import { Prisma, Role } from "@prisma/client";
 import * as bcrypt from "bcrypt";
 import { PrismaService } from "../../prisma/prisma.service";
 import { RequestUser } from "../../shared/auth/request-user.type";
@@ -16,18 +16,31 @@ export class PlayersService {
     private readonly repository: PlayersRepository,
     private readonly tenant: TenantService,
     private readonly prisma: PrismaService,
-    private readonly config: ConfigService
+    private readonly config: ConfigService,
   ) {}
 
   async findAll(user: RequestUser, query: PageQueryDto) {
     const organizationId = await this.tenant.resolveForUserOrSlug(user);
-    const [data, total] = await Promise.all([this.repository.findMany(organizationId, query), this.repository.count(organizationId)]);
+    const scopeWhere = this.visibilityScope(user);
+    const [data, total] = await Promise.all([
+      this.repository.findMany(organizationId, query, scopeWhere),
+      this.repository.count(organizationId, scopeWhere),
+    ]);
     return { data, total, page: query.page, pageSize: query.pageSize };
   }
 
   async findOne(user: RequestUser, id: string) {
     const organizationId = await this.tenant.resolveForUserOrSlug(user);
-    return this.repository.findOne(id, organizationId);
+    const player = await this.repository.findOne(id, organizationId);
+
+    if (user.role === Role.PLAYER && player.userId !== user.sub) {
+      throw new ForbiddenException("You can only view your own player profile.");
+    }
+    if (user.role === Role.PARENT && !player.parents.some((link) => link.parentId === user.sub)) {
+      throw new ForbiddenException("You can only view player profiles of your linked children.");
+    }
+
+    return player;
   }
 
   async create(user: RequestUser, dto: CreatePlayerDto) {
@@ -59,6 +72,12 @@ export class PlayersService {
     return this.repository.delete(id, organizationId);
   }
 
+  private visibilityScope(user: RequestUser): Prisma.PlayerWhereInput | undefined {
+    if (user.role === Role.PLAYER) return { userId: user.sub };
+    if (user.role === Role.PARENT) return { parents: { some: { parentId: user.sub } } };
+    return undefined;
+  }
+
   private async assertTenantRelations(organizationId: string, dto: CreatePlayerDto) {
     if (dto.userId && (await this.repository.countTenantUsers(organizationId, [dto.userId])) !== 1) {
       throw new ForbiddenException("User does not belong to this organization.");
@@ -74,7 +93,7 @@ export class PlayersService {
 
     const username = dto.username?.trim() || dto.email.split("@")[0];
     const existing = await this.prisma.user.findFirst({
-      where: { OR: [{ email: dto.email }, { username }] }
+      where: { OR: [{ email: dto.email }, { username }] },
     });
     if (existing) throw new ConflictException("A user with this email or username already exists.");
 
@@ -91,8 +110,8 @@ export class PlayersService {
         firstName,
         lastName,
         birthDate: dto.birthDate,
-        role: Role.PLAYER
-      }
+        role: Role.PLAYER,
+      },
     });
     return created.id;
   }

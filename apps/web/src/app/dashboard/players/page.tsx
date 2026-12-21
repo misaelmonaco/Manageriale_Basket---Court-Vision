@@ -5,16 +5,21 @@ import Link from "next/link";
 import {
   ResourceManager,
   isoDate,
+  toDateInputValue,
   useResourceOptions,
 } from "@/components/resource-manager";
+import { useToast } from "@/components/toast-provider";
 import { Button } from "@/components/ui/button";
 import { updateUserPassword } from "@/lib/api";
+import { readToken } from "@/lib/session";
 
 type Team = { id: string; name: string; season: string };
 type Player = {
   id: string;
+  teamId: string | null;
   birthDate: string;
   jerseyNumber: number | null;
+  medicalExpiresAt: string | null;
   user: {
     id: string;
     firstName: string;
@@ -25,6 +30,7 @@ type Player = {
 };
 
 export default function PlayersPage() {
+  const { notify } = useToast();
   const teams = useResourceOptions<Team>("/teams", (team) => ({
     value: team.id,
     label: `${team.name} (${team.season})`,
@@ -33,31 +39,35 @@ export default function PlayersPage() {
   async function changePassword(player: Player) {
     if (!player.user) return;
     const password = window.prompt(
-      `New password for ${player.user.firstName} ${player.user.lastName}`,
+      `Nuova password per ${player.user.firstName} ${player.user.lastName}`,
     );
     if (!password) return;
     try {
       await updateUserPassword(player.user.id, password);
+      notify("Password aggiornata con successo.", "success");
     } catch (error) {
-      window.alert(
-        error instanceof Error ? error.message : "Unable to update password.",
+      notify(
+        error instanceof Error
+          ? error.message
+          : "Impossibile aggiornare la password.",
+        "error",
       );
     }
   }
 
   return (
     <ResourceManager<Player>
-      title="Players"
-      description="Player records, parent links, medical deadlines, and team placement."
-      actionLabel="New player"
+      title="Giocatori"
+      description="Anagrafica atleti, collegamenti genitori, scadenze mediche e assegnazione squadre."
+      actionLabel="Nuovo giocatore"
       endpoint="/players"
-      exportFilename="players.csv"
-      columns={["Name", "Email", "Team", "Birth date", "Jersey"]}
+      exportFilename="giocatori.csv"
+      columns={["Nome", "Email", "Squadra", "Data di nascita", "Maglia"]}
       createAllowedRoles={["SUPER_ADMIN", "DIRECTOR", "COACH"]}
       deleteAllowedRoles={["SUPER_ADMIN", "DIRECTOR", "COACH"]}
       fields={[
-        { name: "firstName", label: "Name", required: true },
-        { name: "lastName", label: "Surname" },
+        { name: "firstName", label: "Nome", required: true },
+        { name: "lastName", label: "Cognome" },
         { name: "username", label: "Username" },
         { name: "email", label: "Email", type: "email", required: true },
         {
@@ -68,19 +78,51 @@ export default function PlayersPage() {
         },
         {
           name: "birthDate",
-          label: "Birth date",
+          label: "Data di nascita",
           type: "date",
           required: true,
         },
-        { name: "teamId", label: "Team", type: "select", options: teams },
-        { name: "jerseyNumber", label: "Jersey", type: "number", min: 0 },
+        { name: "teamId", label: "Squadra", type: "select", options: teams },
+        { name: "jerseyNumber", label: "Maglia", type: "number", min: 0 },
       ]}
+      editFields={[
+        {
+          name: "birthDate",
+          label: "Data di nascita",
+          type: "date",
+          required: true,
+        },
+        { name: "teamId", label: "Squadra", type: "select", options: teams },
+        { name: "jerseyNumber", label: "Maglia", type: "number", min: 0 },
+        {
+          name: "medicalExpiresAt",
+          label: "Scadenza visita medica",
+          type: "date",
+        },
+      ]}
+      editInitialValues={(player) => ({
+        birthDate: toDateInputValue(player.birthDate),
+        teamId: player.teamId ?? "",
+        jerseyNumber:
+          player.jerseyNumber !== null ? String(player.jerseyNumber) : "",
+        medicalExpiresAt: toDateInputValue(player.medicalExpiresAt),
+      })}
+      buildEditPayload={(values) => ({
+        teamId: values.teamId ? values.teamId : null,
+        birthDate: values.birthDate
+          ? new Date(values.birthDate).toISOString()
+          : undefined,
+        jerseyNumber:
+          values.jerseyNumber !== "" ? Number(values.jerseyNumber) : null,
+        medicalExpiresAt: values.medicalExpiresAt
+          ? new Date(values.medicalExpiresAt).toISOString()
+          : null,
+      })}
       buildPayload={(values) => ({
         ...Object.fromEntries(
           Object.entries(values).filter(([, value]) => value !== ""),
         ),
-        organizationSlug:
-          localStorage.getItem("selectedOrganizationSlug") || undefined,
+        organizationSlug: readToken("selectedOrganizationSlug") || undefined,
         jerseyNumber: values.jerseyNumber
           ? Number(values.jerseyNumber)
           : undefined,
@@ -93,18 +135,18 @@ export default function PlayersPage() {
         >
           {player.user
             ? `${player.user.firstName} ${player.user.lastName}`
-            : "Unassigned"}
+            : "Non assegnato"}
         </Link>,
         player.user?.email ?? "",
         player.team?.name ?? "",
         isoDate(player.birthDate),
         player.jerseyNumber ?? "",
-        <div key="actions" className="flex items-center gap-1">
+        <div key="actions" className="flex items-center justify-end gap-1">
           {player.user && (
             <Button
               variant="ghost"
               size="icon"
-              aria-label="Change password"
+              aria-label="Cambia password"
               onClick={() => void changePassword(player)}
             >
               <KeyRound className="h-4 w-4" />
@@ -115,13 +157,13 @@ export default function PlayersPage() {
       ]}
       exportRows={(players) =>
         players.map((player) => ({
-          Name: player.user
+          Nome: player.user
             ? `${player.user.firstName} ${player.user.lastName}`
-            : "Unassigned",
+            : "Non assegnato",
           Email: player.user?.email ?? "",
-          Team: player.team?.name ?? "",
-          "Birth date": isoDate(player.birthDate),
-          Jersey: player.jerseyNumber ?? "",
+          Squadra: player.team?.name ?? "",
+          "Data di nascita": isoDate(player.birthDate),
+          Maglia: player.jerseyNumber ?? "",
         }))
       }
     />

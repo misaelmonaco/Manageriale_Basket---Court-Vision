@@ -3,25 +3,69 @@ import { Prisma } from "@prisma/client";
 import { PrismaService } from "../../prisma/prisma.service";
 import { PageQueryDto } from "../../shared/pagination/page-query.dto";
 
+export type TeamPaymentScope = {
+  parentUserId?: string;
+  playerUserId?: string;
+};
+
 @Injectable()
 export class TeamsRepository {
   constructor(private readonly prisma: PrismaService) {}
 
-  findMany(organizationId: string, query: PageQueryDto) {
+  async findParentTeamIds(parentId: string, organizationId: string): Promise<string[]> {
+    const rows = await this.prisma.playerParent.findMany({
+      where: {
+        parentId,
+        player: { organizationId, teamId: { not: null } },
+      },
+      select: { player: { select: { teamId: true } } },
+    });
+
+    return Array.from(
+      new Set(rows.map((row) => row.player.teamId).filter((id): id is string => Boolean(id))),
+    );
+  }
+
+  async findPlayerTeamIds(userId: string, organizationId: string): Promise<string[]> {
+    const rows = await this.prisma.player.findMany({
+      where: { userId, organizationId, teamId: { not: null } },
+      select: { teamId: true },
+    });
+
+    return Array.from(
+      new Set(rows.map((row) => row.teamId).filter((id): id is string => Boolean(id))),
+    );
+  }
+
+  findMany(organizationId: string, query: PageQueryDto, teamIds?: string[]) {
     return this.prisma.team.findMany({
-      where: { organizationId },
+      where: teamIds !== undefined ? { organizationId, id: { in: teamIds } } : { organizationId },
       include: { _count: { select: { players: true, coaches: true, directors: true } } },
       orderBy: { name: "asc" },
       skip: (query.page - 1) * query.pageSize,
-      take: query.pageSize
+      take: query.pageSize,
     });
   }
 
-  count(organizationId: string) {
-    return this.prisma.team.count({ where: { organizationId } });
+  count(organizationId: string, teamIds?: string[]) {
+    return this.prisma.team.count({
+      where: teamIds !== undefined ? { organizationId, id: { in: teamIds } } : { organizationId },
+    });
   }
 
-  findOne(id: string, organizationId: string) {
+  findOne(id: string, organizationId: string, paymentScope?: TeamPaymentScope) {
+    const paymentsInclude = paymentScope?.parentUserId
+      ? {
+          where: { player: { parents: { some: { parentId: paymentScope.parentUserId } } } },
+          orderBy: { dueDate: "desc" as const },
+        }
+      : paymentScope?.playerUserId
+        ? {
+            where: { player: { userId: paymentScope.playerUserId } },
+            orderBy: { dueDate: "desc" as const },
+          }
+        : { orderBy: { dueDate: "desc" as const } };
+
     return this.prisma.team.findUniqueOrThrow({
       where: { id, organizationId },
       include: {
@@ -29,7 +73,7 @@ export class TeamsRepository {
         players: {
           include: {
             user: { select: { id: true, firstName: true, lastName: true, email: true, birthDate: true } },
-            payments: { orderBy: { dueDate: "desc" } },
+            payments: paymentsInclude,
           },
           orderBy: { user: { lastName: "asc" } },
         },

@@ -3,9 +3,12 @@
 import { UserPlus } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { PageHeader } from "@/components/page-header";
+import { TableSkeleton } from "@/components/skeleton";
+import { useToast } from "@/components/toast-provider";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { apiFetch, clientAuth, type ApiPage } from "@/lib/api";
+import { readToken } from "@/lib/session";
 
 type ProfileType = "PLAYER" | "COACH" | "DIRECTOR";
 type Organization = { id: string; name: string; slug: string };
@@ -34,22 +37,34 @@ type UnassignedResponse = {
   }[];
 };
 
-type RowState = { organizationId?: string; organizationSlug?: string; teamId?: string };
+type RowState = {
+  organizationId?: string;
+  organizationSlug?: string;
+  teamId?: string;
+};
 
-function role() {
-  if (typeof window === "undefined") return "";
-  return localStorage.getItem("role") ?? "";
+function currentRole() {
+  return readToken("role") ?? "";
+}
+
+function profileTypeLabel(type: ProfileType) {
+  if (type === "PLAYER") return "Giocatore";
+  if (type === "COACH") return "Allenatore";
+  return "Dirigente";
 }
 
 export default function UnassignedPage() {
+  const { notify } = useToast();
   const [profiles, setProfiles] = useState<Svincolato[]>([]);
   const [organizations, setOrganizations] = useState<Organization[]>([]);
-  const [teamsByProfile, setTeamsByProfile] = useState<Record<string, Team[]>>({});
+  const [teamsByProfile, setTeamsByProfile] = useState<Record<string, Team[]>>(
+    {},
+  );
   const [rowState, setRowState] = useState<Record<string, RowState>>({});
   const [loading, setLoading] = useState(true);
   const [savingId, setSavingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const isSuperAdmin = role() === "SUPER_ADMIN";
+  const isSuperAdmin = currentRole() === "SUPER_ADMIN";
 
   const rows = useMemo(
     () =>
@@ -60,7 +75,9 @@ export default function UnassignedPage() {
             ? profile.team?.name ?? ""
             : profile.type === "COACH"
               ? profile.teams?.map((item) => item.team.name).join(", ") ?? ""
-              : profile.directorTeams?.map((item) => item.team.name).join(", ") ?? "",
+              : profile.directorTeams
+                  ?.map((item) => item.team.name)
+                  .join(", ") ?? "",
       })),
     [profiles],
   );
@@ -69,10 +86,19 @@ export default function UnassignedPage() {
     setLoading(true);
     setError(null);
     try {
-      const response = await apiFetch<UnassignedResponse>("/unassigned", clientAuth());
+      const response = await apiFetch<UnassignedResponse>(
+        "/unassigned",
+        clientAuth(),
+      );
       setProfiles([
-        ...response.players.map((player) => ({ ...player, type: "PLAYER" as const })),
-        ...response.coaches.map((coach) => ({ ...coach, type: "COACH" as const })),
+        ...response.players.map((player) => ({
+          ...player,
+          type: "PLAYER" as const,
+        })),
+        ...response.coaches.map((coach) => ({
+          ...coach,
+          type: "COACH" as const,
+        })),
         ...(response.directors ?? []).map((director) => ({
           id: director.id,
           type: "DIRECTOR" as const,
@@ -88,11 +114,18 @@ export default function UnassignedPage() {
       ]);
 
       if (isSuperAdmin) {
-        const organizationPage = await apiFetch<ApiPage<Organization>>("/organizations", clientAuth());
+        const organizationPage = await apiFetch<ApiPage<Organization>>(
+          "/organizations?page=1&pageSize=100",
+          clientAuth(),
+        );
         setOrganizations(organizationPage.data);
       }
     } catch (loadError) {
-      setError(loadError instanceof Error ? loadError.message : "Unable to load svincolati.");
+      setError(
+        loadError instanceof Error
+          ? loadError.message
+          : "Impossibile caricare gli svincolati.",
+      );
     } finally {
       setLoading(false);
     }
@@ -101,13 +134,24 @@ export default function UnassignedPage() {
   async function loadTeams(profileId: string, organization?: Organization) {
     try {
       const auth = clientAuth();
-      const response = await apiFetch<ApiPage<Team>>("/teams", {
-        ...auth,
-        organizationSlug: organization?.slug ?? auth.organizationSlug,
-      });
-      setTeamsByProfile((current) => ({ ...current, [profileId]: response.data }));
+      const response = await apiFetch<ApiPage<Team>>(
+        "/teams?page=1&pageSize=100",
+        {
+          ...auth,
+          organizationSlug: organization?.slug ?? auth.organizationSlug,
+        },
+      );
+      setTeamsByProfile((current) => ({
+        ...current,
+        [profileId]: response.data,
+      }));
     } catch (loadError) {
-      setError(loadError instanceof Error ? loadError.message : "Unable to load teams.");
+      const message =
+        loadError instanceof Error
+          ? loadError.message
+          : "Impossibile caricare le squadre.";
+      setError(message);
+      notify(message, "error");
       setTeamsByProfile((current) => ({ ...current, [profileId]: [] }));
     }
   }
@@ -119,7 +163,9 @@ export default function UnassignedPage() {
   async function assign(profile: Svincolato) {
     const state = rowState[profile.id] ?? {};
     if (!state.teamId) {
-      setError("Select a team before assigning.");
+      const message = "Seleziona una squadra prima di assegnare.";
+      setError(message);
+      notify(message, "error");
       return;
     }
 
@@ -135,9 +181,18 @@ export default function UnassignedPage() {
           teamId: state.teamId,
         }),
       });
+      notify(
+        `${profile.user.firstName} ${profile.user.lastName} assegnato con successo.`,
+        "success",
+      );
       await load();
     } catch (assignError) {
-      setError(assignError instanceof Error ? assignError.message : "Unable to assign profile.");
+      const message =
+        assignError instanceof Error
+          ? assignError.message
+          : "Impossibile assegnare il profilo.";
+      setError(message);
+      notify(message, "error");
     } finally {
       setSavingId(null);
     }
@@ -145,29 +200,35 @@ export default function UnassignedPage() {
 
   return (
     <>
-      <PageHeader title="Svincolati" description="Players and coaches waiting for organization or team assignment." />
+      <PageHeader
+        title="Svincolati"
+        description="Giocatori, allenatori e dirigenti in attesa di assegnazione a società o squadra."
+      />
       {error && <p className="mb-4 text-sm text-primary">{error}</p>}
       {loading ? (
-        <Card className="p-6 text-sm text-muted-foreground">Loading</Card>
+        <TableSkeleton />
       ) : (
         <Card className="overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full min-w-[840px] text-left text-sm">
               <thead className="bg-muted text-muted-foreground">
                 <tr>
-                  <th className="px-4 py-3 font-medium">Name</th>
-                  <th className="px-4 py-3 font-medium">Role</th>
+                  <th className="px-4 py-3 font-medium">Nome</th>
+                  <th className="px-4 py-3 font-medium">Ruolo</th>
                   <th className="px-4 py-3 font-medium">Email</th>
-                  <th className="px-4 py-3 font-medium">Organization</th>
-                  <th className="px-4 py-3 font-medium">Current team</th>
-                  <th className="px-4 py-3 font-medium">Assign</th>
+                  <th className="px-4 py-3 font-medium">Società</th>
+                  <th className="px-4 py-3 font-medium">Squadra attuale</th>
+                  <th className="px-4 py-3 font-medium">Assegna</th>
                 </tr>
               </thead>
               <tbody>
                 {rows.length === 0 && (
                   <tr>
-                    <td className="px-4 py-8 text-center text-muted-foreground" colSpan={6}>
-                      No svincolati
+                    <td
+                      className="px-4 py-8 text-center text-muted-foreground"
+                      colSpan={6}
+                    >
+                      Nessuno svincolato presente
                     </td>
                   </tr>
                 )}
@@ -175,14 +236,21 @@ export default function UnassignedPage() {
                   const state = rowState[profile.id] ?? {};
                   const teams = teamsByProfile[profile.id] ?? [];
                   return (
-                    <tr key={`${profile.type}-${profile.id}`} className="border-t border-border">
+                    <tr
+                      key={`${profile.type}-${profile.id}`}
+                      className="border-t border-border"
+                    >
                       <td className="px-4 py-3 font-medium">
                         {profile.user.firstName} {profile.user.lastName}
                       </td>
-                      <td className="px-4 py-3">{profile.type}</td>
+                      <td className="px-4 py-3">
+                        {profileTypeLabel(profile.type)}
+                      </td>
                       <td className="px-4 py-3">{profile.user.email}</td>
-                      <td className="px-4 py-3">{profile.organization?.name ?? "Svincolato"}</td>
-                      <td className="px-4 py-3">{profile.teamLabel}</td>
+                      <td className="px-4 py-3">
+                        {profile.organization?.name ?? "Svincolato"}
+                      </td>
+                      <td className="px-4 py-3">{profile.teamLabel || "-"}</td>
                       <td className="px-4 py-3">
                         <div className="flex flex-wrap items-center gap-2">
                           {isSuperAdmin && (
@@ -190,7 +258,9 @@ export default function UnassignedPage() {
                               className="h-9 rounded-md border border-input bg-background px-2 text-sm text-foreground"
                               value={state.organizationId ?? ""}
                               onChange={(event) => {
-                                const organization = organizations.find((item) => item.id === event.target.value);
+                                const organization = organizations.find(
+                                  (item) => item.id === event.target.value,
+                                );
                                 setRowState((current) => ({
                                   ...current,
                                   [profile.id]: {
@@ -202,42 +272,59 @@ export default function UnassignedPage() {
                                 void loadTeams(profile.id, organization);
                               }}
                             >
-                              <option value="">Organization</option>
+                              <option value="">Società...</option>
                               {organizations.map((organization) => (
-                                <option key={organization.id} value={organization.id}>
+                                <option
+                                  key={organization.id}
+                                  value={organization.id}
+                                >
                                   {organization.name}
                                 </option>
                               ))}
                             </select>
                           )}
                           {!isSuperAdmin && teams.length === 0 && (
-                            <Button variant="outline" size="sm" onClick={() => void loadTeams(profile.id)}>
-                              Load teams
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              onClick={() => void loadTeams(profile.id)}
+                            >
+                              Carica squadre
                             </Button>
                           )}
                           <select
                             className="h-9 rounded-md border border-input bg-background px-2 text-sm text-foreground"
                             value={state.teamId ?? ""}
                             onFocus={() => {
-                              if (!isSuperAdmin && teams.length === 0) void loadTeams(profile.id);
+                              if (!isSuperAdmin && teams.length === 0)
+                                void loadTeams(profile.id);
                             }}
                             onChange={(event) =>
                               setRowState((current) => ({
                                 ...current,
-                                [profile.id]: { ...current[profile.id], teamId: event.target.value },
+                                [profile.id]: {
+                                  ...current[profile.id],
+                                  teamId: event.target.value,
+                                },
                               }))
                             }
                           >
-                            <option value="">Team</option>
+                            <option value="">Squadra...</option>
                             {teams.map((team) => (
                               <option key={team.id} value={team.id}>
                                 {team.name} ({team.season})
                               </option>
                             ))}
                           </select>
-                          <Button size="sm" disabled={savingId === profile.id} onClick={() => void assign(profile)}>
+                          <Button
+                            size="sm"
+                            disabled={savingId === profile.id}
+                            onClick={() => void assign(profile)}
+                          >
                             <UserPlus className="mr-2 h-4 w-4" />
-                            {savingId === profile.id ? "Assigning" : "Assign"}
+                            {savingId === profile.id
+                              ? "Assegnazione..."
+                              : "Assegna"}
                           </Button>
                         </div>
                       </td>

@@ -4,6 +4,8 @@ import { KeyRound, User } from "lucide-react";
 import type React from "react";
 import { useEffect, useState } from "react";
 import { PageHeader } from "@/components/page-header";
+import { TableSkeleton } from "@/components/skeleton";
+import { useToast } from "@/components/toast-provider";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -21,6 +23,7 @@ type Profile = {
 };
 
 export default function ProfilePage() {
+  const { notify } = useToast();
   const [profile, setProfile] = useState<Profile | null>(null);
   const [currentPassword, setCurrentPassword] = useState("");
   const [password, setPassword] = useState("");
@@ -40,7 +43,7 @@ export default function ProfilePage() {
         setError(
           loadError instanceof Error
             ? loadError.message
-            : "Unable to load profile.",
+            : "Impossibile caricare il profilo.",
         );
       } finally {
         setLoading(false);
@@ -56,7 +59,9 @@ export default function ProfilePage() {
     setSuccess(null);
 
     if (password !== confirmPassword) {
-      setError("La conferma password non coincide.");
+      const message = "La conferma password non coincide.";
+      setError(message);
+      notify(message, "error");
       return;
     }
 
@@ -66,15 +71,17 @@ export default function ProfilePage() {
       setCurrentPassword("");
       setPassword("");
       setConfirmPassword("");
-      setSuccess(
-        "Password aggiornata. Effettua di nuovo l'accesso al prossimo login.",
-      );
+      const message =
+        "Password aggiornata. Effettua di nuovo l'accesso al prossimo login.";
+      setSuccess(message);
+      notify(message, "success");
     } catch (saveError) {
-      setError(
+      const message =
         saveError instanceof Error
           ? saveError.message
-          : "Password non aggiornata.",
-      );
+          : "Password non aggiornata.";
+      setError(message);
+      notify(message, "error");
     } finally {
       setSaving(false);
     }
@@ -82,10 +89,11 @@ export default function ProfilePage() {
 
   return (
     <>
-      <PageHeader title="Profile" description="Account details and security." />
-      {loading && (
-        <Card className="p-6 text-sm text-muted-foreground">Loading</Card>
-      )}
+      <PageHeader
+        title="Profilo"
+        description="Dettagli account e sicurezza."
+      />
+      {loading && <TableSkeleton rows={3} />}
       {!loading && profile && (
         <div className="grid gap-6 xl:grid-cols-[1fr_1fr]">
           <Card className="p-4">
@@ -106,14 +114,14 @@ export default function ProfilePage() {
               </div>
               <div>
                 <dt className="text-muted-foreground">Username</dt>
-                <dd className="font-medium">{profile.username ?? ""}</dd>
+                <dd className="font-medium">{profile.username ?? "-"}</dd>
               </div>
               <div>
                 <dt className="text-muted-foreground">Ruolo</dt>
                 <dd className="font-medium">{profile.role}</dd>
               </div>
               <div>
-                <dt className="text-muted-foreground">Organizzazione</dt>
+                <dt className="text-muted-foreground">Società</dt>
                 <dd className="font-medium">
                   {profile.organization?.name ?? "Nessuna"}
                 </dd>
@@ -162,7 +170,7 @@ export default function ProfilePage() {
               {error && <p className="text-sm text-primary">{error}</p>}
               {success && <p className="text-sm text-emerald-700">{success}</p>}
               <Button className="w-full sm:w-auto" disabled={saving}>
-                {saving ? "Salvataggio" : "Aggiorna password"}
+                {saving ? "Salvataggio..." : "Aggiorna password"}
               </Button>
             </form>
           </Card>
@@ -170,7 +178,7 @@ export default function ProfilePage() {
       )}
       {!loading && !profile && !error && (
         <Card className="p-6 text-sm text-muted-foreground">
-          No profile data
+          Nessun dato profilo disponibile
         </Card>
       )}
       {!loading && error && !profile && (

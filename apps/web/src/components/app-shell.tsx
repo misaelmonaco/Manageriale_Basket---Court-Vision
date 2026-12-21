@@ -77,7 +77,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [role, setRole] = useState<Role | null>(null);
-  const [userLabel, setUserLabel] = useState("Signed in");
+  const [userLabel, setUserLabel] = useState("Accesso effettuato");
   const [organizationName, setOrganizationName] = useState("");
   const [logoUrl, setLogoUrl] = useState("");
   const [theme, setTheme] = useState<"light" | "dark">("light");
@@ -101,15 +101,23 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }, [router]);
 
   useEffect(() => {
-    const storedTheme = localStorage.getItem("theme") === "dark" ? "dark" : "light";
-    setTheme(storedTheme);
-    document.documentElement.classList.toggle("dark", storedTheme === "dark");
+    try {
+      const storedTheme = localStorage.getItem("theme") === "dark" ? "dark" : "light";
+      setTheme(storedTheme);
+      document.documentElement.classList.toggle("dark", storedTheme === "dark");
+    } catch {
+      // Ignore blocked storage in restricted browser modes.
+    }
   }, []);
 
   function toggleTheme() {
     const nextTheme = theme === "dark" ? "light" : "dark";
     setTheme(nextTheme);
-    localStorage.setItem("theme", nextTheme);
+    try {
+      localStorage.setItem("theme", nextTheme);
+    } catch {
+      // Keep the visual switch working even if persistence is blocked.
+    }
     document.documentElement.classList.toggle("dark", nextTheme === "dark");
   }
 
@@ -157,16 +165,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }
 
   if (!role) {
-    return <main className="flex min-h-screen items-center justify-center text-sm text-muted-foreground">Loading</main>;
+    return <main className="flex min-h-screen items-center justify-center text-sm text-muted-foreground">Caricamento...</main>;
   }
 
   return (
     <div className="min-h-screen lg:grid lg:grid-cols-[260px_1fr]">
-      {open && <button type="button" className="fixed inset-0 z-30 bg-foreground/35 lg:hidden" aria-label="Close navigation" onClick={() => setOpen(false)} />}
+      {open && <button type="button" className="fixed inset-0 z-30 bg-foreground/35 lg:hidden" aria-label="Chiudi navigazione" onClick={() => setOpen(false)} />}
       <aside className={cn("fixed inset-y-0 left-0 z-40 w-[min(18rem,82vw)] border-r border-border bg-card p-4 transition lg:static lg:block lg:w-auto", open ? "translate-x-0" : "-translate-x-full lg:translate-x-0")}>
         {logoUrl && (
           <div className="mb-8">
-            <img src={logoUrl} alt={organizationName || "Organization logo"} className="max-h-14 max-w-[180px] object-contain" />
+            <img src={logoUrl} alt={organizationName || "Logo società"} className="max-h-14 max-w-[180px] object-contain" />
           </div>
         )}
         <nav className="space-y-1">
@@ -189,11 +197,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </aside>
       <div className="min-w-0">
         <header className="sticky top-0 z-30 flex min-h-16 items-center gap-3 border-b border-primary bg-primary px-3 py-2 text-primary-foreground sm:px-4 lg:px-8" style={{ borderTop: "3px solid hsl(var(--accent))" }}>
-          <Button variant="ghost" size="icon" className="lg:hidden" onClick={() => setOpen(true)} aria-label="Open navigation">
+          <Button variant="ghost" size="icon" className="lg:hidden" onClick={() => setOpen(true)} aria-label="Apri navigazione">
             <Menu className="h-5 w-5" />
           </Button>
           <div className="min-w-0 flex-1">
-            <p className="hidden text-xs uppercase text-primary-foreground/75 sm:block">Signed in as</p>
+            <p className="hidden text-xs uppercase text-primary-foreground/75 sm:block">Connesso come</p>
             <p className="truncate text-sm font-medium">{userLabel}</p>
             <p className="text-xs text-primary-foreground/75">{roleLabel(role)}</p>
           </div>
@@ -202,7 +210,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               type="button"
               className="flex h-9 items-center gap-1 rounded-full border border-primary-foreground/25 bg-primary-foreground/10 px-2 text-primary-foreground transition hover:bg-primary-foreground/15 sm:gap-2"
               onClick={toggleTheme}
-              aria-label={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
+              aria-label={theme === "dark" ? "Passa al tema chiaro" : "Passa al tema scuro"}
             >
               <Sun className="h-4 w-4" />
               <span className="relative hidden h-5 w-10 rounded-full bg-muted sm:block">
@@ -221,10 +229,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               className="border-primary-foreground/30 bg-primary-foreground/10 px-2 text-primary-foreground hover:bg-primary-foreground/15 sm:px-3"
               onClick={handleLogout}
               disabled={loggingOut}
-              aria-label="Logout"
+              aria-label="Esci"
             >
               <LogOut className="h-4 w-4 sm:mr-2" />
-              <span className="hidden sm:inline">{loggingOut ? "Logging out" : "Logout"}</span>
+              <span className="hidden sm:inline">{loggingOut ? "Uscita..." : "Esci"}</span>
             </Button>
           </div>
         </header>

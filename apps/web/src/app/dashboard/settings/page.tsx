@@ -3,10 +3,13 @@
 import type React from "react";
 import { useEffect, useState } from "react";
 import { PageHeader } from "@/components/page-header";
+import { TableSkeleton } from "@/components/skeleton";
+import { useToast } from "@/components/toast-provider";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { apiFetch, clientAuth, updateResource } from "@/lib/api";
+import { readToken } from "@/lib/session";
 
 type Organization = {
   id: string;
@@ -20,15 +23,13 @@ type Organization = {
 };
 
 function selectedOrganizationId() {
-  if (typeof window === "undefined") return "";
   return (
-    localStorage.getItem("selectedOrganizationId") ||
-    localStorage.getItem("organizationId") ||
-    ""
+    readToken("selectedOrganizationId") || readToken("organizationId") || ""
   );
 }
 
 export default function OrganizationSettingsPage() {
+  const { notify } = useToast();
   const [organizationId, setOrganizationId] = useState("");
   const [form, setForm] = useState({
     name: "",
@@ -50,7 +51,7 @@ export default function OrganizationSettingsPage() {
       setOrganizationId(id);
       if (!id) {
         setLoading(false);
-        setError("Seleziona prima una organizzazione.");
+        setError("Seleziona prima una società.");
         return;
       }
 
@@ -72,14 +73,15 @@ export default function OrganizationSettingsPage() {
         const firstDirector = organization.users?.[0];
         setDirector(
           firstDirector
-            ? `${firstDirector.firstName} ${firstDirector.lastName}`.trim() || firstDirector.email
+            ? `${firstDirector.firstName} ${firstDirector.lastName}`.trim() ||
+                firstDirector.email
             : "",
         );
       } catch (loadError) {
         setError(
           loadError instanceof Error
             ? loadError.message
-            : "Impossibile caricare l'organizzazione.",
+            : "Impossibile caricare la società.",
         );
       } finally {
         setLoading(false);
@@ -108,15 +110,21 @@ export default function OrganizationSettingsPage() {
         phone: form.phone || undefined,
         subscription: form.subscription || undefined,
       });
-      localStorage.setItem("selectedOrganizationId", organization.id);
-      localStorage.setItem("selectedOrganizationSlug", organization.slug);
-      localStorage.setItem("selectedOrganizationName", organization.name);
+      try {
+        localStorage.setItem("selectedOrganizationId", organization.id);
+        localStorage.setItem("selectedOrganizationSlug", organization.slug);
+        localStorage.setItem("selectedOrganizationName", organization.name);
+      } catch {
+        // Ignore blocked storage in restricted browser modes.
+      }
       setSaved(true);
+      notify("Impostazioni salvate con successo.", "success");
       window.dispatchEvent(new Event("branding-updated"));
     } catch (saveError) {
-      setError(
-        saveError instanceof Error ? saveError.message : "Impossibile salvare.",
-      );
+      const message =
+        saveError instanceof Error ? saveError.message : "Impossibile salvare.";
+      setError(message);
+      notify(message, "error");
     } finally {
       setSaving(false);
     }
@@ -125,16 +133,16 @@ export default function OrganizationSettingsPage() {
   return (
     <>
       <PageHeader
-        title="Settings"
+        title="Impostazioni"
         description="Dati societari e informazioni amministrative."
       />
       {loading ? (
-        <Card className="p-6 text-sm text-muted-foreground">Loading</Card>
+        <TableSkeleton rows={4} />
       ) : (
         <Card className="p-4">
           <form className="grid gap-4 md:grid-cols-2" onSubmit={submit}>
             <label className="block space-y-2">
-              <span className="text-sm font-medium">Nome societa</span>
+              <span className="text-sm font-medium">Nome società</span>
               <Input
                 value={form.name}
                 onChange={(event) =>
@@ -220,8 +228,8 @@ export default function OrganizationSettingsPage() {
                   Impostazioni salvate.
                 </p>
               )}
-              <Button disabled={saving || !organizationId}>
-                {saving ? "Salvataggio" : "Salva impostazioni"}
+              <Button disabled={saving}>
+                {saving ? "Salvataggio..." : "Salva impostazioni"}
               </Button>
             </div>
           </form>

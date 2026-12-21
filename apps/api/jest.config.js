@@ -3,7 +3,8 @@ module.exports = {
   preset: "ts-jest",
   testEnvironment: "node",
   rootDir: "src",
-  testRegex: ".*\.spec\.ts$",
+  setupFiles: ["reflect-metadata"],
+  testRegex: ".*\\.spec\\.ts$",
   moduleFileExtensions: ["ts", "js", "json"],
   collectCoverageFrom: ["**/*.ts", "!**/*.module.ts", "!main.ts"],
 };

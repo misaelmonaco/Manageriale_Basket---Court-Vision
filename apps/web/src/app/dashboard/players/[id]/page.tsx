@@ -6,36 +6,41 @@ import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { PageHeader } from "@/components/page-header";
 import { fromCents, isoDate } from "@/components/resource-manager";
+import { TableSkeleton } from "@/components/skeleton";
+import { PaymentStatusBadge } from "@/components/status-badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { apiFetch, clientAuth } from "@/lib/api";
 
-type Payment = { id: string; description: string; amountCents: number; dueDate: string; paidAt: string | null; status: string };
+type PaymentStatus = "DUE" | "PAID" | "OVERDUE" | "CANCELLED";
+type Payment = {
+  id: string;
+  description: string;
+  amountCents: number;
+  dueDate: string;
+  paidAt: string | null;
+  status: PaymentStatus;
+};
 type PlayerDetail = {
   id: string;
   birthDate: string;
   jerseyNumber: number | null;
   medicalExpiresAt: string | null;
   assignmentStatus: string;
-  user: { id: string; username: string | null; firstName: string; lastName: string; email: string; birthDate: string | null; isActive: boolean } | null;
+  user: {
+    id: string;
+    username: string | null;
+    firstName: string;
+    lastName: string;
+    email: string;
+    birthDate: string | null;
+    isActive: boolean;
+  } | null;
   organization: { name: string; slug: string } | null;
   team: { id: string; name: string; category: string; season: string } | null;
   parents: { parent: { firstName: string; lastName: string; email: string } }[];
   payments: Payment[];
 };
-
-function statusClass(status: string) {
-  return status === "PAID" ? "bg-emerald-500" : "bg-red-500";
-}
-
-function PaymentStatus({ status }: { status: string }) {
-  return (
-    <span className="inline-flex items-center gap-2 rounded-md border border-border px-2.5 py-1 text-xs font-medium">
-      <span className={`h-2.5 w-2.5 rounded-full ${statusClass(status)}`} />
-      {status === "PAID" ? "Pagato" : "Da pagare"}
-    </span>
-  );
-}
 
 export default function PlayerDetailPage() {
   const params = useParams<{ id: string }>();
@@ -48,9 +53,15 @@ export default function PlayerDetailPage() {
       setLoading(true);
       setError(null);
       try {
-        setPlayer(await apiFetch<PlayerDetail>(`/players/${params.id}`, clientAuth()));
+        setPlayer(
+          await apiFetch<PlayerDetail>(`/players/${params.id}`, clientAuth()),
+        );
       } catch (loadError) {
-        setError(loadError instanceof Error ? loadError.message : "Unable to load player.");
+        setError(
+          loadError instanceof Error
+            ? loadError.message
+            : "Impossibile caricare il giocatore.",
+        );
       } finally {
         setLoading(false);
       }
@@ -59,22 +70,28 @@ export default function PlayerDetailPage() {
     void load();
   }, [params.id]);
 
-  if (loading) return <Card className="p-6 text-sm text-muted-foreground">Loading</Card>;
+  if (loading) return <TableSkeleton />;
   if (error) return <p className="text-sm text-primary">{error}</p>;
   if (!player) return null;
 
-  const fullName = player.user ? `${player.user.firstName} ${player.user.lastName}` : "Unassigned player";
+  const fullName = player.user
+    ? `${player.user.firstName} ${player.user.lastName}`
+    : "Giocatore non assegnato";
 
   return (
     <>
       <PageHeader
         title={fullName}
-        description={player.team ? `${player.team.name} - ${player.team.category} - ${player.team.season}` : "No team assigned"}
+        description={
+          player.team
+            ? `${player.team.name} - ${player.team.category} - ${player.team.season}`
+            : "Nessuna squadra assegnata"
+        }
         action={
           <Button variant="outline" asChild>
             <Link href="/dashboard/players">
               <ArrowLeft className="mr-2 h-4 w-4" />
-              Players
+              Giocatori
             </Link>
           </Button>
         }
@@ -83,63 +100,121 @@ export default function PlayerDetailPage() {
       <div className="grid gap-6 xl:grid-cols-[1fr_1.4fr]">
         <div className="space-y-6">
           <Card className="p-4">
-            <h2 className="mb-4 text-base font-semibold">Biographical data</h2>
+            <h2 className="mb-4 text-base font-semibold">Dati anagrafici</h2>
             <dl className="grid gap-3 text-sm">
-              <div><dt className="text-muted-foreground">Email</dt><dd className="font-medium">{player.user?.email ?? ""}</dd></div>
-              <div><dt className="text-muted-foreground">Username</dt><dd className="font-medium">{player.user?.username ?? ""}</dd></div>
-              <div><dt className="text-muted-foreground">Birth date</dt><dd className="font-medium">{isoDate(player.birthDate)}</dd></div>
-              <div><dt className="text-muted-foreground">Jersey number</dt><dd className="font-medium">{player.jerseyNumber ?? ""}</dd></div>
-              <div><dt className="text-muted-foreground">Medical expires</dt><dd className="font-medium">{isoDate(player.medicalExpiresAt)}</dd></div>
-              <div><dt className="text-muted-foreground">Status</dt><dd className="font-medium">{player.assignmentStatus}</dd></div>
+              <div>
+                <dt className="text-muted-foreground">Email</dt>
+                <dd className="font-medium">{player.user?.email ?? "-"}</dd>
+              </div>
+              <div>
+                <dt className="text-muted-foreground">Username</dt>
+                <dd className="font-medium">{player.user?.username ?? "-"}</dd>
+              </div>
+              <div>
+                <dt className="text-muted-foreground">Data di nascita</dt>
+                <dd className="font-medium">{isoDate(player.birthDate)}</dd>
+              </div>
+              <div>
+                <dt className="text-muted-foreground">Numero maglia</dt>
+                <dd className="font-medium">{player.jerseyNumber ?? "-"}</dd>
+              </div>
+              <div>
+                <dt className="text-muted-foreground">Scadenza visita medica</dt>
+                <dd className="font-medium">
+                  {isoDate(player.medicalExpiresAt) || "-"}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-muted-foreground">Stato</dt>
+                <dd className="font-medium">
+                  {player.assignmentStatus === "ASSIGNED"
+                    ? "Assegnato"
+                    : "Svincolato"}
+                </dd>
+              </div>
             </dl>
           </Card>
 
           <Card className="p-4">
-            <h2 className="mb-4 text-base font-semibold">Team</h2>
+            <h2 className="mb-4 text-base font-semibold">Squadra</h2>
             {player.team ? (
               <div className="text-sm">
-                <Link className="font-medium text-primary underline-offset-4 hover:underline" href={`/dashboard/teams/${player.team.id}`}>
+                <Link
+                  className="font-medium text-primary underline-offset-4 hover:underline"
+                  href={`/dashboard/teams/${player.team.id}`}
+                >
                   {player.team.name}
                 </Link>
-                <p className="text-muted-foreground">{player.team.category} - {player.team.season}</p>
-                <p className="mt-3 text-muted-foreground">{player.organization?.name ?? ""}</p>
+                <p className="text-muted-foreground">
+                  {player.team.category} - {player.team.season}
+                </p>
+                <p className="mt-3 text-muted-foreground">
+                  {player.organization?.name ?? ""}
+                </p>
               </div>
             ) : (
-              <p className="text-sm text-muted-foreground">No team assigned</p>
+              <p className="text-sm text-muted-foreground">
+                Nessuna squadra assegnata
+              </p>
             )}
           </Card>
 
           <Card className="p-4">
-            <h2 className="mb-4 text-base font-semibold">Parents</h2>
+            <h2 className="mb-4 text-base font-semibold">Genitori</h2>
             <div className="space-y-2">
               {player.parents.map((link, index) => (
-                <div key={index} className="rounded-md border border-border p-3 text-sm">
-                  <p className="font-medium">{link.parent.firstName} {link.parent.lastName}</p>
+                <div
+                  key={index}
+                  className="rounded-md border border-border p-3 text-sm"
+                >
+                  <p className="font-medium">
+                    {link.parent.firstName} {link.parent.lastName}
+                  </p>
                   <p className="text-muted-foreground">{link.parent.email}</p>
                 </div>
               ))}
-              {player.parents.length === 0 && <p className="text-sm text-muted-foreground">No parents linked</p>}
+              {player.parents.length === 0 && (
+                <p className="text-sm text-muted-foreground">
+                  Nessun genitore collegato
+                </p>
+              )}
             </div>
           </Card>
         </div>
 
         <Card className="overflow-hidden">
           <div className="border-b border-border p-4">
-            <h2 className="text-base font-semibold">Payments</h2>
+            <h2 className="text-base font-semibold">Pagamenti</h2>
           </div>
           <div className="space-y-3 p-4 sm:hidden">
-            {player.payments.length === 0 && <p className="text-sm text-muted-foreground">No payments</p>}
+            {player.payments.length === 0 && (
+              <p className="text-sm text-muted-foreground">
+                Nessun pagamento presente
+              </p>
+            )}
             {player.payments.map((payment) => (
-              <div key={payment.id} className="rounded-md border border-border p-3 text-sm">
+              <div
+                key={payment.id}
+                className="rounded-md border border-border p-3 text-sm"
+              >
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
-                    <p className="break-words font-medium">{payment.description}</p>
-                    <p className="text-muted-foreground">Due {isoDate(payment.dueDate)}</p>
+                    <p className="break-words font-medium">
+                      {payment.description}
+                    </p>
+                    <p className="text-muted-foreground">
+                      Scadenza {isoDate(payment.dueDate)}
+                    </p>
                   </div>
-                  <p className="shrink-0 font-semibold">{fromCents(payment.amountCents)}</p>
+                  <p className="shrink-0 font-semibold">
+                    {fromCents(payment.amountCents)}
+                  </p>
                 </div>
                 <div className="mt-3">
-                  <PaymentStatus status={payment.status} />
+                  <PaymentStatusBadge
+                    status={payment.status}
+                    dueDate={payment.dueDate}
+                  />
                 </div>
               </div>
             ))}
@@ -148,23 +223,37 @@ export default function PlayerDetailPage() {
             <table className="w-full min-w-[620px] text-left text-sm">
               <thead className="bg-muted text-muted-foreground">
                 <tr>
-                  <th className="px-4 py-3 font-medium">Description</th>
-                  <th className="px-4 py-3 font-medium">Amount</th>
-                  <th className="px-4 py-3 font-medium">Due date</th>
-                  <th className="px-4 py-3 font-medium">Status</th>
+                  <th className="px-4 py-3 font-medium">Descrizione</th>
+                  <th className="px-4 py-3 font-medium">Importo</th>
+                  <th className="px-4 py-3 font-medium">Scadenza</th>
+                  <th className="px-4 py-3 font-medium">Stato</th>
                 </tr>
               </thead>
               <tbody>
                 {player.payments.length === 0 && (
-                  <tr><td className="px-4 py-8 text-center text-muted-foreground" colSpan={4}>No payments</td></tr>
+                  <tr>
+                    <td
+                      className="px-4 py-8 text-center text-muted-foreground"
+                      colSpan={4}
+                    >
+                      Nessun pagamento presente
+                    </td>
+                  </tr>
                 )}
                 {player.payments.map((payment) => (
                   <tr key={payment.id} className="border-t border-border">
-                    <td className="px-4 py-3 font-medium">{payment.description}</td>
-                    <td className="px-4 py-3">{fromCents(payment.amountCents)}</td>
+                    <td className="px-4 py-3 font-medium">
+                      {payment.description}
+                    </td>
+                    <td className="px-4 py-3">
+                      {fromCents(payment.amountCents)}
+                    </td>
                     <td className="px-4 py-3">{isoDate(payment.dueDate)}</td>
                     <td className="px-4 py-3">
-                      <PaymentStatus status={payment.status} />
+                      <PaymentStatusBadge
+                        status={payment.status}
+                        dueDate={payment.dueDate}
+                      />
                     </td>
                   </tr>
                 ))}

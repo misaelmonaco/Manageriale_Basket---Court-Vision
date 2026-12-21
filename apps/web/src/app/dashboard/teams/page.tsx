@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { ResourceManager } from "@/components/resource-manager";
+import { readToken } from "@/lib/session";
 
 type Team = {
   id: string;
@@ -14,35 +15,59 @@ type Team = {
 export default function TeamsPage() {
   return (
     <ResourceManager<Team>
-      title="Teams"
-      description="Manage rosters, age groups, seasons, and coaching assignments."
-      actionLabel="New team"
+      title="Squadre"
+      description="Gestisci roster, categorie, stagioni e assegnazioni allenatori."
+      actionLabel="Nuova squadra"
       endpoint="/teams"
-      exportFilename="teams.csv"
-      columns={["Team", "Category", "Season", "Players", "Coaches"]}
+      exportFilename="squadre.csv"
+      columns={["Squadra", "Categoria", "Stagione", "Giocatori", "Allenatori"]}
       createAllowedRoles={["SUPER_ADMIN", "DIRECTOR", "COACH"]}
       deleteAllowedRoles={["SUPER_ADMIN", "DIRECTOR", "COACH"]}
       fields={[
-        { name: "name", label: "Team", required: true },
+        { name: "name", label: "Squadra", required: true },
         {
           name: "category",
-          label: "Category",
+          label: "Categoria",
           required: true,
           placeholder: "Under 18",
         },
         {
           name: "season",
-          label: "Season",
+          label: "Stagione",
           required: true,
           placeholder: "2026",
         },
       ]}
+      editFields={[
+        { name: "name", label: "Squadra", required: true },
+        {
+          name: "category",
+          label: "Categoria",
+          required: true,
+          placeholder: "Under 18",
+        },
+        {
+          name: "season",
+          label: "Stagione",
+          required: true,
+          placeholder: "2026",
+        },
+      ]}
+      editInitialValues={(team) => ({
+        name: team.name,
+        category: team.category,
+        season: team.season,
+      })}
+      buildEditPayload={(values) => ({
+        name: values.name,
+        category: values.category,
+        season: values.season,
+      })}
       buildPayload={(values) => ({
         ...Object.fromEntries(
           Object.entries(values).filter(([, value]) => value !== ""),
         ),
-        organizationSlug:
-          localStorage.getItem("selectedOrganizationSlug") || undefined,
+        organizationSlug: readToken("selectedOrganizationSlug") || undefined,
       })}
       mapRow={(team, actions) => [
         <Link
@@ -60,11 +85,11 @@ export default function TeamsPage() {
       ]}
       exportRows={(teams) =>
         teams.map((team) => ({
-          Team: team.name,
-          Category: team.category,
-          Season: team.season,
-          Players: team._count?.players ?? 0,
-          Coaches: team._count?.coaches ?? 0,
+          Squadra: team.name,
+          Categoria: team.category,
+          Stagione: team.season,
+          Giocatori: team._count?.players ?? 0,
+          Allenatori: team._count?.coaches ?? 0,
         }))
       }
     />

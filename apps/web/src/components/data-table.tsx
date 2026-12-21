@@ -6,7 +6,7 @@ export function DataTable({ columns, rows }: { columns: string[]; rows: React.Re
     <>
       <div className="space-y-3 sm:hidden">
         {rows.length === 0 && (
-          <Card className="p-5 text-center text-sm text-muted-foreground">No records</Card>
+          <Card className="p-5 text-center text-sm text-muted-foreground">Nessun elemento presente</Card>
         )}
         {rows.map((row, rowIndex) => (
           <Card key={rowIndex} className="p-4">
@@ -41,7 +41,7 @@ export function DataTable({ columns, rows }: { columns: string[]; rows: React.Re
             {rows.length === 0 && (
               <tr>
                 <td className="px-4 py-8 text-center text-muted-foreground" colSpan={columns.length}>
-                  No records
+                  Nessun elemento presente
                 </td>
               </tr>
             )}

@@ -5,8 +5,10 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { PageHeader } from "@/components/page-header";
 import { fromCents, isoDate, isoDateTime } from "@/components/resource-manager";
+import { OverviewSkeleton } from "@/components/skeleton";
 import { Card } from "@/components/ui/card";
 import { apiFetch, clientAuth } from "@/lib/api";
+import { readToken } from "@/lib/session";
 
 type Role = "SUPER_ADMIN" | "DIRECTOR" | "COACH" | "PLAYER" | "PARENT";
 type TeamRef = { id: string; name: string; season: string };
@@ -154,7 +156,7 @@ function EventList({ title, events, type }: { title: string; events: (Training |
             </div>
           );
         })}
-        {events.length === 0 && <Empty>No scheduled items</Empty>}
+        {events.length === 0 && <Empty>Nessun evento in programma</Empty>}
       </div>
     </Card>
   );
@@ -164,23 +166,23 @@ function SuperAdminOverview({ overview }: { overview: Extract<Overview, { role: 
   return (
     <>
       <section className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <StatCard label="Organizations" value={overview.totals.organizations} icon={Shield} />
-        <StatCard label="Teams" value={overview.organizations.reduce((sum, item) => sum + item._count.teams, 0)} icon={Users} />
-        <StatCard label="Players" value={overview.organizations.reduce((sum, item) => sum + item._count.players, 0)} icon={Users} />
-        <StatCard label="Matches" value={overview.organizations.reduce((sum, item) => sum + item._count.matches, 0)} icon={Trophy} />
+        <StatCard label="Società" value={overview.totals.organizations} icon={Shield} />
+        <StatCard label="Squadre" value={overview.organizations.reduce((sum, item) => sum + item._count.teams, 0)} icon={Users} />
+        <StatCard label="Giocatori" value={overview.organizations.reduce((sum, item) => sum + item._count.players, 0)} icon={Users} />
+        <StatCard label="Partite" value={overview.organizations.reduce((sum, item) => sum + item._count.matches, 0)} icon={Trophy} />
       </section>
       <Card className="overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full min-w-[860px] text-left text-sm">
             <thead className="bg-muted text-muted-foreground">
               <tr>
-                <th className="px-4 py-3 font-medium">Organization</th>
+                <th className="px-4 py-3 font-medium">Società</th>
                 <th className="px-4 py-3 font-medium">Slug</th>
-                <th className="px-4 py-3 font-medium">Plan</th>
-                <th className="px-4 py-3 font-medium">Users</th>
-                <th className="px-4 py-3 font-medium">Teams</th>
-                <th className="px-4 py-3 font-medium">Players</th>
-                <th className="px-4 py-3 font-medium">Coaches</th>
+                <th className="px-4 py-3 font-medium">Piano</th>
+                <th className="px-4 py-3 font-medium">Utenti</th>
+                <th className="px-4 py-3 font-medium">Squadre</th>
+                <th className="px-4 py-3 font-medium">Giocatori</th>
+                <th className="px-4 py-3 font-medium">Allenatori</th>
               </tr>
             </thead>
             <tbody>
@@ -207,32 +209,32 @@ function DirectorOverview({ overview }: { overview: Extract<Overview, { role: "D
   return (
     <>
       <section className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <StatCard label="Matches next month" value={overview.totals.matches} icon={Trophy} />
-        <StatCard label="Trainings next month" value={overview.totals.trainings} icon={CalendarDays} />
-        <StatCard label="Players" value={overview.totals.totalPlayers} icon={Users} />
-        <StatCard label="Players with due payments" value={overview.totals.playersWithDuePayments} icon={CreditCard} />
+        <StatCard label="Partite prossimo mese" value={overview.totals.matches} icon={Trophy} />
+        <StatCard label="Allenamenti prossimo mese" value={overview.totals.trainings} icon={CalendarDays} />
+        <StatCard label="Giocatori" value={overview.totals.totalPlayers} icon={Users} />
+        <StatCard label="Giocatori con quote aperte" value={overview.totals.playersWithDuePayments} icon={CreditCard} />
       </section>
       <section className="mb-6 grid gap-4 xl:grid-cols-2">
         <GaugeCard
-          title="Expenses vs payments"
+          title="Spese vs pagamenti"
           primaryValue={overview.totals.expenseAmountCents}
           secondaryValue={overview.totals.paymentAmountCents}
-          primaryLabel="Expenses"
-          secondaryLabel="Payments"
+          primaryLabel="Spese"
+          secondaryLabel="Pagamenti"
           icon={Euro}
         />
         <GaugeCard
-          title="Received vs not received"
+          title="Incassato vs da incassare"
           primaryValue={overview.totals.receivedPaymentAmountCents}
           secondaryValue={overview.totals.pendingPaymentAmountCents}
-          primaryLabel="Received"
-          secondaryLabel="Not received"
+          primaryLabel="Incassato"
+          secondaryLabel="Da incassare"
           icon={CreditCard}
         />
       </section>
       <div className="grid gap-6 xl:grid-cols-2">
-        <EventList title="Matches next month" events={overview.matches} type="match" />
-        <EventList title="Trainings next month" events={overview.trainings} type="training" />
+        <EventList title="Partite prossimo mese" events={overview.matches} type="match" />
+        <EventList title="Allenamenti prossimo mese" events={overview.trainings} type="training" />
       </div>
     </>
   );
@@ -241,8 +243,8 @@ function DirectorOverview({ overview }: { overview: Extract<Overview, { role: "D
 function CoachOverview({ overview }: { overview: Extract<Overview, { role: "COACH" }> }) {
   return (
     <div className="grid gap-6 xl:grid-cols-2">
-      <EventList title="Trainings this week" events={overview.trainings} type="training" />
-      <EventList title="Upcoming matches" events={overview.matches} type="match" />
+      <EventList title="Allenamenti questa settimana" events={overview.trainings} type="training" />
+      <EventList title="Prossime partite" events={overview.matches} type="match" />
     </div>
   );
 }
@@ -251,24 +253,24 @@ function PlayerOverview({ overview }: { overview: Extract<Overview, { role: "PLA
   return (
     <div className="grid gap-6 xl:grid-cols-[1.2fr_0.8fr]">
       <div className="space-y-6">
-        <EventList title="Upcoming matches" events={overview.matches} type="match" />
-        <EventList title="Upcoming trainings" events={overview.trainings} type="training" />
+        <EventList title="Prossime partite" events={overview.matches} type="match" />
+        <EventList title="Prossimi allenamenti" events={overview.trainings} type="training" />
       </div>
       <Card className="p-4">
-        <h2 className="mb-3 text-base font-semibold">Payments due</h2>
+        <h2 className="mb-3 text-base font-semibold">Quote da pagare</h2>
         <div className="space-y-3">
           {overview.payments.map((payment) => (
             <div key={payment.id} className="rounded-md border border-border p-3 text-sm">
               <div className="flex items-start justify-between gap-3">
                 <div>
                   <p className="font-medium">{payment.description}</p>
-                  <p className="text-muted-foreground">Due {isoDate(payment.dueDate)}</p>
+                  <p className="text-muted-foreground">Scadenza {isoDate(payment.dueDate)}</p>
                 </div>
                 <p className="font-semibold">{fromCents(payment.amountCents)}</p>
               </div>
             </div>
           ))}
-          {overview.payments.length === 0 && <Empty>No payments due</Empty>}
+          {overview.payments.length === 0 && <Empty>Nessuna quota da pagare</Empty>}
         </div>
       </Card>
     </div>
@@ -276,10 +278,10 @@ function PlayerOverview({ overview }: { overview: Extract<Overview, { role: "PLA
 }
 
 function titleForRole(role: Role) {
-  if (role === "SUPER_ADMIN") return "Organizations Overview";
-  if (role === "DIRECTOR") return "Club Overview";
-  if (role === "COACH") return "Coach Overview";
-  return "Player Overview";
+  if (role === "SUPER_ADMIN") return "Panoramica Società";
+  if (role === "DIRECTOR") return "Panoramica Club";
+  if (role === "COACH") return "Panoramica Allenatore";
+  return "Panoramica Giocatore";
 }
 
 export default function DashboardPage() {
@@ -294,7 +296,7 @@ export default function DashboardPage() {
       try {
         setOverview(await apiFetch<Overview>("/overview", clientAuth()));
       } catch (loadError) {
-        setError(loadError instanceof Error ? loadError.message : "Unable to load overview.");
+        setError(loadError instanceof Error ? loadError.message : "Impossibile caricare la panoramica.");
       } finally {
         setLoading(false);
       }
@@ -303,12 +305,12 @@ export default function DashboardPage() {
     void load();
   }, []);
 
-  const role = overview?.role ?? ((typeof window === "undefined" ? "DIRECTOR" : localStorage.getItem("role") ?? "DIRECTOR") as Role);
+  const role = overview?.role ?? ((readToken("role") ?? "DIRECTOR") as Role);
 
   return (
     <>
-      <PageHeader title={titleForRole(role)} description="Operational snapshot for your current role." />
-      {loading && <Card className="p-6 text-sm text-muted-foreground">Loading</Card>}
+      <PageHeader title={titleForRole(role)} description="Riepilogo operativo per il tuo ruolo." />
+      {loading && <OverviewSkeleton />}
       {error && <p className="text-sm text-primary">{error}</p>}
       {overview?.role === "SUPER_ADMIN" && <SuperAdminOverview overview={overview} />}
       {overview?.role === "DIRECTOR" && <DirectorOverview overview={overview} />}
@@ -316,7 +318,7 @@ export default function DashboardPage() {
       {(overview?.role === "PLAYER" || overview?.role === "PARENT") && <PlayerOverview overview={overview} />}
       {!loading && !error && !overview && (
         <Card className="p-6 text-sm text-muted-foreground">
-          <Link className="text-primary underline-offset-4 hover:underline" href="/dashboard/calendar">Open calendar</Link>
+          <Link className="text-primary underline-offset-4 hover:underline" href="/dashboard/calendar">Apri calendario</Link>
         </Card>
       )}
     </>

@@ -1,18 +1,34 @@
 "use client";
 
-import { CalendarPlus, Trash2 } from "lucide-react";
+import { CalendarPlus, Pencil, Trash2, X } from "lucide-react";
 import type React from "react";
 import { useEffect, useState } from "react";
+import { ConfirmDialog } from "@/components/confirm-dialog";
 import { PageHeader } from "@/components/page-header";
-import { isoDateTime, useResourceOptions } from "@/components/resource-manager";
+import {
+  isoDateTime,
+  toDateTimeLocalValue,
+  useResourceOptions,
+} from "@/components/resource-manager";
+import { TableSkeleton } from "@/components/skeleton";
+import { MatchStatusBadge } from "@/components/status-badge";
+import { useToast } from "@/components/toast-provider";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { createResource, deleteResource, listResource } from "@/lib/api";
+import {
+  createResource,
+  deleteResource,
+  listResource,
+  updateResource,
+} from "@/lib/api";
+import { readToken } from "@/lib/session";
 
 type Team = { id: string; name: string; season: string };
+type MatchStatus = "SCHEDULED" | "PLAYED" | "CANCELLED";
 type Training = {
   id: string;
+  teamId: string;
   title: string;
   startsAt: string;
   endsAt: string;
@@ -22,54 +38,83 @@ type Training = {
 };
 type Match = {
   id: string;
+  homeTeamId: string;
   opponentName: string;
   startsAt: string;
   location: string;
-  status: string;
+  status: MatchStatus;
+  homeScore: number | null;
+  awayScore: number | null;
   homeTeam: { name: string };
 };
 
+type CalendarEditing = { kind: "training" | "match"; id: string } | null;
+type PendingDelete = { path: string; id: string; label: string } | null;
+
 const eventTypes = [
-  { value: "training", label: "Training" },
-  { value: "match", label: "Match" },
+  { value: "training", label: "Allenamento" },
+  { value: "match", label: "Partita" },
 ];
 
+const statusOptions: { value: MatchStatus; label: string }[] = [
+  { value: "SCHEDULED", label: "Programmata" },
+  { value: "PLAYED", label: "Giocata" },
+  { value: "CANCELLED", label: "Annullata" },
+];
+
+const emptyForm = {
+  teamId: "",
+  title: "",
+  opponentName: "",
+  startsAt: "",
+  endsAt: "",
+  location: "",
+  notes: "",
+  status: "SCHEDULED" as MatchStatus,
+  homeScore: "",
+  awayScore: "",
+};
+
 function canEditCalendar() {
-  if (typeof window === "undefined") return false;
-  return ["SUPER_ADMIN", "DIRECTOR", "COACH"].includes(localStorage.getItem("role") ?? "");
+  return ["SUPER_ADMIN", "DIRECTOR", "COACH"].includes(readToken("role") ?? "");
 }
 
 export default function CalendarPage() {
+  const { notify } = useToast();
   const teams = useResourceOptions<Team>("/teams", (team) => ({
     value: team.id,
     label: `${team.name} (${team.season})`,
   }));
   const [trainings, setTrainings] = useState<Training[]>([]);
   const [matches, setMatches] = useState<Match[]>([]);
-  const [eventType, setEventType] = useState("training");
-  const [form, setForm] = useState({
-    teamId: "",
-    title: "",
-    opponentName: "",
-    startsAt: "",
-    endsAt: "",
-    location: "",
-    notes: "",
-  });
+  const [eventType, setEventType] = useState<"training" | "match">("training");
+  const [editing, setEditing] = useState<CalendarEditing>(null);
+  const [pendingDelete, setPendingDelete] = useState<PendingDelete>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [form, setForm] = useState(emptyForm);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const editable = canEditCalendar();
 
   async function load() {
+    setLoading(true);
     setError(null);
     try {
       const [trainingPage, matchPage] = await Promise.all([
-        listResource<Training>("/trainings"),
-        listResource<Match>("/matches"),
+        listResource<Training>("/trainings?page=1&pageSize=100"),
+        listResource<Match>("/matches?page=1&pageSize=100"),
       ]);
       setTrainings(trainingPage.data);
       setMatches(matchPage.data);
     } catch (loadError) {
-      setError(loadError instanceof Error ? loadError.message : "Unable to load calendar.");
+      setError(
+        loadError instanceof Error
+          ? loadError.message
+          : "Impossibile caricare il calendario.",
+      );
+    } finally {
+      setLoading(false);
     }
   }
 
@@ -77,157 +122,480 @@ export default function CalendarPage() {
     void load();
   }, []);
 
+  function cancelEdit() {
+    setEditing(null);
+    setForm(emptyForm);
+    setError(null);
+  }
+
+  function startEditTraining(training: Training) {
+    setEditing({ kind: "training", id: training.id });
+    setEventType("training");
+    setForm({
+      ...emptyForm,
+      teamId: training.teamId,
+      title: training.title,
+      startsAt: toDateTimeLocalValue(training.startsAt),
+      endsAt: toDateTimeLocalValue(training.endsAt),
+      location: training.location,
+      notes: training.notes ?? "",
+    });
+    setError(null);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
+  function startEditMatch(match: Match) {
+    setEditing({ kind: "match", id: match.id });
+    setEventType("match");
+    setForm({
+      ...emptyForm,
+      teamId: match.homeTeamId,
+      opponentName: match.opponentName,
+      startsAt: toDateTimeLocalValue(match.startsAt),
+      location: match.location,
+      status: match.status,
+      homeScore: match.homeScore !== null ? String(match.homeScore) : "",
+      awayScore: match.awayScore !== null ? String(match.awayScore) : "",
+    });
+    setError(null);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError(null);
+
+    if (eventType === "training") {
+      const startsDate = new Date(form.startsAt);
+      const endsDate = new Date(form.endsAt || form.startsAt);
+      if (endsDate.getTime() <= startsDate.getTime()) {
+        const message =
+          "L'orario di fine allenamento deve essere successivo all'inizio.";
+        setError(message);
+        notify(message, "error");
+        return;
+      }
+    }
+
+    setSaving(true);
     try {
       if (eventType === "training") {
-        await createResource("/trainings", {
-          teamId: form.teamId,
-          title: form.title,
-          startsAt: new Date(form.startsAt).toISOString(),
-          endsAt: new Date(form.endsAt || form.startsAt).toISOString(),
-          location: form.location,
-          notes: form.notes || undefined,
-        });
+        const startsAt = new Date(form.startsAt).toISOString();
+        const endsAt = new Date(form.endsAt || form.startsAt).toISOString();
+        if (editing?.kind === "training") {
+          await updateResource(`/trainings/${editing.id}`, {
+            teamId: form.teamId,
+            title: form.title,
+            startsAt,
+            endsAt,
+            location: form.location,
+            notes: form.notes,
+          });
+          notify("Allenamento aggiornato.", "success");
+        } else {
+          await createResource("/trainings", {
+            teamId: form.teamId,
+            title: form.title,
+            startsAt,
+            endsAt,
+            location: form.location,
+            notes: form.notes || undefined,
+          });
+          notify("Allenamento aggiunto al calendario.", "success");
+        }
       } else {
-        await createResource("/matches", {
-          homeTeamId: form.teamId,
-          opponentName: form.opponentName,
-          startsAt: new Date(form.startsAt).toISOString(),
-          location: form.location,
-        });
+        const startsAt = new Date(form.startsAt).toISOString();
+        if (editing?.kind === "match") {
+          await updateResource(`/matches/${editing.id}`, {
+            homeTeamId: form.teamId,
+            opponentName: form.opponentName,
+            startsAt,
+            location: form.location,
+            status: form.status,
+            homeScore: form.homeScore !== "" ? Number(form.homeScore) : null,
+            awayScore: form.awayScore !== "" ? Number(form.awayScore) : null,
+          });
+          notify("Partita aggiornata.", "success");
+        } else {
+          await createResource("/matches", {
+            homeTeamId: form.teamId,
+            opponentName: form.opponentName,
+            startsAt,
+            location: form.location,
+          });
+          notify("Partita aggiunta al calendario.", "success");
+        }
       }
-      setForm({ teamId: "", title: "", opponentName: "", startsAt: "", endsAt: "", location: "", notes: "" });
+      cancelEdit();
       await load();
     } catch (saveError) {
-      setError(saveError instanceof Error ? saveError.message : "Unable to save event.");
+      const message =
+        saveError instanceof Error
+          ? saveError.message
+          : "Impossibile salvare l'evento.";
+      setError(message);
+      notify(message, "error");
+    } finally {
+      setSaving(false);
     }
   }
 
-  async function remove(path: string) {
+  async function confirmRemove() {
+    if (!pendingDelete) return;
+    setDeleting(true);
     setError(null);
     try {
-      await deleteResource(path);
+      await deleteResource(pendingDelete.path);
+      if (editing?.id === pendingDelete.id) cancelEdit();
+      setPendingDelete(null);
+      notify("Evento eliminato.", "success");
       await load();
     } catch (deleteError) {
-      setError(deleteError instanceof Error ? deleteError.message : "Unable to delete event.");
+      const message =
+        deleteError instanceof Error
+          ? deleteError.message
+          : "Impossibile eliminare l'evento.";
+      setError(message);
+      notify(message, "error");
+    } finally {
+      setDeleting(false);
     }
   }
 
   const events = [
     ...trainings.map((training) => ({
       id: training.id,
-      type: "Training",
+      kind: "training" as const,
+      typeLabel: "Allenamento",
       title: training.title,
       team: training.team.name,
       startsAt: training.startsAt,
       when: `${isoDateTime(training.startsAt)} - ${isoDateTime(training.endsAt)}`,
       location: training.location,
+      notes: training.notes ?? "",
+      matchStatus: null as MatchStatus | null,
+      score: null as string | null,
       deletePath: `/trainings/${training.id}`,
+      onEdit: () => startEditTraining(training),
     })),
     ...matches.map((match) => ({
       id: match.id,
-      type: "Match",
+      kind: "match" as const,
+      typeLabel: "Partita",
       title: `vs ${match.opponentName}`,
       team: match.homeTeam.name,
       startsAt: match.startsAt,
       when: isoDateTime(match.startsAt),
       location: match.location,
+      notes: "",
+      matchStatus: match.status,
+      score:
+        match.homeScore !== null && match.awayScore !== null
+          ? `${match.homeScore} - ${match.awayScore}`
+          : null,
       deletePath: `/matches/${match.id}`,
+      onEdit: () => startEditMatch(match),
     })),
-  ].sort((a, b) => new Date(a.startsAt).getTime() - new Date(b.startsAt).getTime());
+  ].sort(
+    (a, b) => new Date(a.startsAt).getTime() - new Date(b.startsAt).getTime(),
+  );
 
   return (
     <>
-      <PageHeader title="Calendar" description="Training sessions and matches by team." />
+      <PageHeader
+        title="Calendario"
+        description="Sessioni di allenamento e partite suddivise per squadra."
+      />
       {editable && (
         <Card className="mb-6 p-4">
-          <form className="grid gap-4 md:grid-cols-2 xl:grid-cols-3" onSubmit={submit}>
+          {editing && (
+            <div className="mb-4 flex items-center justify-between border-b border-border pb-3">
+              <p className="text-sm font-semibold">
+                {editing.kind === "training"
+                  ? "Modifica allenamento"
+                  : "Modifica partita"}
+              </p>
+              <Button variant="ghost" size="sm" onClick={cancelEdit}>
+                <X className="mr-1 h-4 w-4" />
+                Annulla
+              </Button>
+            </div>
+          )}
+          <form
+            className="grid gap-4 md:grid-cols-2 xl:grid-cols-3"
+            onSubmit={submit}
+          >
             <label className="block space-y-2">
-              <span className="text-sm font-medium">Event type</span>
+              <span className="text-sm font-medium">Tipo evento</span>
               <select
-                className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm text-foreground outline-none transition focus:ring-2 focus:ring-ring"
+                className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm text-foreground outline-none transition focus:ring-2 focus:ring-ring disabled:opacity-60"
                 value={eventType}
-                onChange={(event) => setEventType(event.target.value)}
+                disabled={Boolean(editing)}
+                onChange={(event) =>
+                  setEventType(event.target.value as "training" | "match")
+                }
               >
                 {eventTypes.map((type) => (
-                  <option key={type.value} value={type.value}>{type.label}</option>
+                  <option key={type.value} value={type.value}>
+                    {type.label}
+                  </option>
                 ))}
               </select>
             </label>
             <label className="block space-y-2">
-              <span className="text-sm font-medium">Team</span>
+              <span className="text-sm font-medium">Squadra</span>
               <select
                 className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm text-foreground outline-none transition focus:ring-2 focus:ring-ring"
                 value={form.teamId}
-                onChange={(event) => setForm((current) => ({ ...current, teamId: event.target.value }))}
+                onChange={(event) =>
+                  setForm((current) => ({
+                    ...current,
+                    teamId: event.target.value,
+                  }))
+                }
                 required
               >
-                <option value="">Select</option>
+                <option value="">Seleziona...</option>
                 {teams.map((team) => (
-                  <option key={team.value} value={team.value}>{team.label}</option>
+                  <option key={team.value} value={team.value}>
+                    {team.label}
+                  </option>
                 ))}
               </select>
             </label>
             {eventType === "training" ? (
               <label className="block space-y-2">
-                <span className="text-sm font-medium">Title</span>
-                <Input value={form.title} onChange={(event) => setForm((current) => ({ ...current, title: event.target.value }))} required />
+                <span className="text-sm font-medium">Titolo</span>
+                <Input
+                  value={form.title}
+                  onChange={(event) =>
+                    setForm((current) => ({
+                      ...current,
+                      title: event.target.value,
+                    }))
+                  }
+                  required
+                />
               </label>
             ) : (
               <label className="block space-y-2">
-                <span className="text-sm font-medium">Opponent</span>
-                <Input value={form.opponentName} onChange={(event) => setForm((current) => ({ ...current, opponentName: event.target.value }))} required />
+                <span className="text-sm font-medium">Avversario</span>
+                <Input
+                  value={form.opponentName}
+                  onChange={(event) =>
+                    setForm((current) => ({
+                      ...current,
+                      opponentName: event.target.value,
+                    }))
+                  }
+                  required
+                />
               </label>
             )}
             <label className="block space-y-2">
-              <span className="text-sm font-medium">Starts at</span>
-              <Input type="datetime-local" value={form.startsAt} onChange={(event) => setForm((current) => ({ ...current, startsAt: event.target.value }))} required />
+              <span className="text-sm font-medium">Inizio</span>
+              <Input
+                type="datetime-local"
+                value={form.startsAt}
+                onChange={(event) =>
+                  setForm((current) => ({
+                    ...current,
+                    startsAt: event.target.value,
+                  }))
+                }
+                required
+              />
             </label>
             {eventType === "training" && (
               <label className="block space-y-2">
-                <span className="text-sm font-medium">Ends at</span>
-                <Input type="datetime-local" value={form.endsAt} onChange={(event) => setForm((current) => ({ ...current, endsAt: event.target.value }))} required />
+                <span className="text-sm font-medium">Fine</span>
+                <Input
+                  type="datetime-local"
+                  value={form.endsAt}
+                  onChange={(event) =>
+                    setForm((current) => ({
+                      ...current,
+                      endsAt: event.target.value,
+                    }))
+                  }
+                  required
+                />
               </label>
             )}
             <label className="block space-y-2">
-              <span className="text-sm font-medium">Location</span>
-              <Input value={form.location} onChange={(event) => setForm((current) => ({ ...current, location: event.target.value }))} required />
+              <span className="text-sm font-medium">Luogo</span>
+              <Input
+                value={form.location}
+                onChange={(event) =>
+                  setForm((current) => ({
+                    ...current,
+                    location: event.target.value,
+                  }))
+                }
+                required
+              />
             </label>
             {eventType === "training" && (
               <label className="block space-y-2">
-                <span className="text-sm font-medium">Notes</span>
-                <Input value={form.notes} onChange={(event) => setForm((current) => ({ ...current, notes: event.target.value }))} />
+                <span className="text-sm font-medium">Note</span>
+                <Input
+                  value={form.notes}
+                  onChange={(event) =>
+                    setForm((current) => ({
+                      ...current,
+                      notes: event.target.value,
+                    }))
+                  }
+                />
               </label>
+            )}
+            {eventType === "match" && editing?.kind === "match" && (
+              <>
+                <label className="block space-y-2">
+                  <span className="text-sm font-medium">Stato</span>
+                  <select
+                    className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm text-foreground outline-none transition focus:ring-2 focus:ring-ring"
+                    value={form.status}
+                    onChange={(event) =>
+                      setForm((current) => ({
+                        ...current,
+                        status: event.target.value as MatchStatus,
+                      }))
+                    }
+                    required
+                  >
+                    {statusOptions.map((option) => (
+                      <option key={option.value} value={option.value}>
+                        {option.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="block space-y-2">
+                  <span className="text-sm font-medium">Punti casa</span>
+                  <Input
+                    type="number"
+                    min={0}
+                    value={form.homeScore}
+                    onChange={(event) =>
+                      setForm((current) => ({
+                        ...current,
+                        homeScore: event.target.value,
+                      }))
+                    }
+                  />
+                </label>
+                <label className="block space-y-2">
+                  <span className="text-sm font-medium">Punti ospiti</span>
+                  <Input
+                    type="number"
+                    min={0}
+                    value={form.awayScore}
+                    onChange={(event) =>
+                      setForm((current) => ({
+                        ...current,
+                        awayScore: event.target.value,
+                      }))
+                    }
+                  />
+                </label>
+              </>
             )}
             <div className="flex items-end">
-              <Button className="w-full">
+              <Button className="w-full" disabled={saving}>
                 <CalendarPlus className="mr-2 h-4 w-4" />
-                Add event
+                {saving
+                  ? "Salvataggio..."
+                  : editing
+                    ? "Salva modifiche"
+                    : "Aggiungi evento"}
               </Button>
             </div>
           </form>
         </Card>
       )}
       {error && <p className="mb-4 text-sm text-primary">{error}</p>}
-      <div className="grid gap-3">
-        {events.length === 0 && <Card className="p-6 text-sm text-muted-foreground">No calendar events</Card>}
-        {events.map((event) => (
-          <Card key={`${event.type}-${event.id}`} className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
-            <div>
-              <p className="text-xs uppercase text-muted-foreground">{event.type} - {event.team}</p>
-              <h3 className="font-medium">{event.title}</h3>
-              <p className="text-sm text-muted-foreground">{event.when} - {event.location}</p>
-            </div>
-            {editable && (
-              <Button variant="ghost" size="icon" aria-label="Delete event" onClick={() => void remove(event.deletePath)}>
-                <Trash2 className="h-4 w-4" />
-              </Button>
-            )}
-          </Card>
-        ))}
-      </div>
+      {loading ? (
+        <TableSkeleton rows={4} />
+      ) : (
+        <div className="grid gap-3">
+          {events.length === 0 && (
+            <Card className="p-6 text-sm text-muted-foreground">
+              Nessun evento in calendario
+            </Card>
+          )}
+          {events.map((event) => (
+            <Card
+              key={`${event.kind}-${event.id}`}
+              className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between"
+            >
+              <div className="space-y-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <p className="text-xs uppercase text-muted-foreground">
+                    {event.typeLabel} - {event.team}
+                  </p>
+                  {event.matchStatus && (
+                    <MatchStatusBadge status={event.matchStatus} />
+                  )}
+                  {event.score && (
+                    <span className="rounded bg-muted px-2 py-0.5 text-xs font-semibold">
+                      {event.score}
+                    </span>
+                  )}
+                </div>
+                <h3 className="font-medium">{event.title}</h3>
+                <p className="text-sm text-muted-foreground">
+                  {event.when} - {event.location}
+                </p>
+                {event.notes && (
+                  <p className="text-xs text-muted-foreground">{event.notes}</p>
+                )}
+              </div>
+              {editable && (
+                <div className="flex items-center gap-1">
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    aria-label="Modifica evento"
+                    onClick={event.onEdit}
+                  >
+                    <Pencil className="h-4 w-4" />
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    aria-label="Elimina evento"
+                    onClick={() =>
+                      setPendingDelete({
+                        path: event.deletePath,
+                        id: event.id,
+                        label: event.title,
+                      })
+                    }
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </Button>
+                </div>
+              )}
+            </Card>
+          ))}
+        </div>
+      )}
+      <ConfirmDialog
+        open={Boolean(pendingDelete)}
+        title="Eliminare questo evento?"
+        description={
+          pendingDelete
+            ? `Vuoi eliminare "${pendingDelete.label}" dal calendario?`
+            : "Questa operazione non può essere annullata."
+        }
+        confirmLabel="Elimina"
+        loading={deleting}
+        onConfirm={() => void confirmRemove()}
+        onCancel={() => {
+          if (!deleting) setPendingDelete(null);
+        }}
+      />
     </>
   );
 }

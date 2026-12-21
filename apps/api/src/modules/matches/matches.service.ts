@@ -1,4 +1,5 @@
 import { ForbiddenException, Injectable } from "@nestjs/common";
+import { Prisma, Role } from "@prisma/client";
 import { PrismaService } from "../../prisma/prisma.service";
 import { RequestUser } from "../../shared/auth/request-user.type";
 import { PageQueryDto } from "../../shared/pagination/page-query.dto";
@@ -12,9 +13,10 @@ export class MatchesService {
 
   async findAll(user: RequestUser, query: PageQueryDto) {
     const organizationId = await this.tenant.resolveForUserOrSlug(user);
+    const where = this.visibilityWhere(user, organizationId);
     const [data, total] = await this.prisma.$transaction([
-      this.prisma.match.findMany({ where: { organizationId }, include: { homeTeam: true }, orderBy: { startsAt: "asc" }, skip: (query.page - 1) * query.pageSize, take: query.pageSize }),
-      this.prisma.match.count({ where: { organizationId } })
+      this.prisma.match.findMany({ where, include: { homeTeam: true }, orderBy: { startsAt: "asc" }, skip: (query.page - 1) * query.pageSize, take: query.pageSize }),
+      this.prisma.match.count({ where }),
     ]);
     return { data, total, page: query.page, pageSize: query.pageSize };
   }
@@ -27,7 +29,18 @@ export class MatchesService {
 
   async findOne(user: RequestUser, id: string) {
     const organizationId = await this.tenant.resolveForUserOrSlug(user);
-    return this.prisma.match.findUniqueOrThrow({ where: { id, organizationId }, include: { homeTeam: true } });
+    const match = await this.prisma.match.findUniqueOrThrow({ where: { id, organizationId }, include: { homeTeam: true } });
+
+    if (user.role === Role.PLAYER || user.role === Role.PARENT) {
+      const allowed = await this.prisma.match.count({
+        where: { id, ...this.visibilityWhere(user, organizationId) },
+      });
+      if (allowed !== 1) {
+        throw new ForbiddenException("You can only view matches for your team.");
+      }
+    }
+
+    return match;
   }
 
   async update(user: RequestUser, id: string, dto: UpdateMatchDto) {
@@ -39,6 +52,16 @@ export class MatchesService {
   async remove(user: RequestUser, id: string) {
     const organizationId = await this.tenant.resolveForUserOrSlug(user);
     return this.prisma.match.delete({ where: { id, organizationId } });
+  }
+
+  private visibilityWhere(user: RequestUser, organizationId: string): Prisma.MatchWhereInput {
+    if (user.role === Role.PLAYER) {
+      return { organizationId, homeTeam: { players: { some: { userId: user.sub } } } };
+    }
+    if (user.role === Role.PARENT) {
+      return { organizationId, homeTeam: { players: { some: { parents: { some: { parentId: user.sub } } } } } };
+    }
+    return { organizationId };
   }
 
   private async assertTeamInTenant(organizationId: string, teamId: string) {
