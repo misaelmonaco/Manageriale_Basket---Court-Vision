@@ -45,16 +45,75 @@ export class PlayersService {
 
   async create(user: RequestUser, dto: CreatePlayerDto) {
     const organizationId = await this.tenant.resolveForUserOrSlug(user, dto.organizationSlug);
-    const userId = dto.userId ?? (await this.createLinkedUser(organizationId, dto));
-    const { organizationSlug, username, email, password, firstName, lastName, ...playerDto } = dto;
+    const { organizationSlug, username, password, firstName, lastName, ...playerDto } = dto;
     void organizationSlug;
-    void username;
-    void email;
-    void password;
-    void firstName;
     void lastName;
-    await this.assertTenantRelations(organizationId, { ...playerDto, userId });
-    return this.repository.create({ ...playerDto, userId, organizationId });
+
+    if (playerDto.teamId) {
+      const teams = await this.repository.countTenantTeams(organizationId, [playerDto.teamId]);
+      if (teams !== 1) throw new ForbiddenException("Team does not belong to this organization.");
+    }
+
+    if (dto.userId) {
+      await this.assertTenantRelations(organizationId, playerDto);
+      return this.repository.create({ ...playerDto, userId: dto.userId, organizationId });
+    }
+
+    const normalizedUsername = username?.trim().toLowerCase();
+    if (!normalizedUsername || !password) {
+      throw new BadRequestException("Username and temporary password are required.");
+    }
+    const normalizedFirstName = firstName?.trim();
+    if (!normalizedFirstName) {
+      throw new BadRequestException("First name is required.");
+    }
+
+    const existing = await this.prisma.user.findFirst({
+      where: { username: { equals: normalizedUsername, mode: "insensitive" } },
+    });
+    if (existing) {
+      throw new ConflictException("Questo username è già in uso.");
+    }
+
+    const passwordHash = await this.hashSecret(password);
+    return this.prisma.$transaction(async (tx) => {
+      const createdUser = await tx.user.create({
+        data: {
+          organizationId,
+          username: normalizedUsername,
+          email: null,
+          emailVerifiedAt: null,
+          mustCompleteOnboarding: true,
+          passwordHash,
+          firstName: normalizedFirstName,
+          lastName: dto.lastName?.trim() ?? "",
+          birthDate: dto.birthDate,
+          role: Role.PLAYER,
+        },
+      });
+
+      return tx.player.create({
+        data: {
+          ...playerDto,
+          userId: createdUser.id,
+          organizationId,
+        },
+        include: {
+          user: {
+            select: {
+              id: true,
+              username: true,
+              firstName: true,
+              lastName: true,
+              email: true,
+              mustCompleteOnboarding: true,
+              emailVerifiedAt: true,
+            },
+          },
+          team: { select: { id: true, name: true, category: true, season: true } },
+        },
+      });
+    });
   }
 
   async update(user: RequestUser, id: string, dto: UpdatePlayerDto) {
@@ -78,7 +137,7 @@ export class PlayersService {
     return undefined;
   }
 
-  private async assertTenantRelations(organizationId: string, dto: CreatePlayerDto) {
+  private async assertTenantRelations(organizationId: string, dto: { userId?: string; teamId?: string }) {
     if (dto.userId && (await this.repository.countTenantUsers(organizationId, [dto.userId])) !== 1) {
       throw new ForbiddenException("User does not belong to this organization.");
     }
@@ -86,34 +145,6 @@ export class PlayersService {
     if (dto.teamId && (await this.repository.countTenantTeams(organizationId, [dto.teamId])) !== 1) {
       throw new ForbiddenException("Team does not belong to this organization.");
     }
-  }
-
-  private async createLinkedUser(organizationId: string, dto: CreatePlayerDto) {
-    if (!dto.email || !dto.password) return undefined;
-
-    const username = dto.username?.trim() || dto.email.split("@")[0];
-    const existing = await this.prisma.user.findFirst({
-      where: { OR: [{ email: dto.email }, { username }] },
-    });
-    if (existing) throw new ConflictException("A user with this email or username already exists.");
-
-    const firstName = dto.firstName?.trim() || username;
-    const lastName = dto.lastName?.trim() ?? "";
-    if (!firstName) throw new BadRequestException("First name is required.");
-
-    const created = await this.prisma.user.create({
-      data: {
-        organizationId,
-        username,
-        email: dto.email,
-        passwordHash: await this.hashSecret(dto.password),
-        firstName,
-        lastName,
-        birthDate: dto.birthDate,
-        role: Role.PLAYER,
-      },
-    });
-    return created.id;
   }
 
   private hashSecret(value: string) {

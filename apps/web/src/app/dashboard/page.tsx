@@ -43,20 +43,20 @@ type Overview =
   | { role: "COACH"; totals: { trainings: number; matches: number }; trainings: Training[]; matches: Match[] }
   | { role: "PLAYER" | "PARENT"; totals?: { trainings: number; matches: number; payments: number }; trainings: Training[]; matches: Match[]; payments: Payment[] };
 
-function StatCard({ label, value, icon: Icon }: { label: string; value: number | string; icon: typeof Users }) {
+function KpiCell({ label, value, icon: Icon }: { label: string; value: number | string; icon: typeof Users }) {
   return (
-    <Card className="p-4">
-      <div className="flex items-center justify-between">
-        <p className="text-sm text-muted-foreground">{label}</p>
-        <Icon className="h-4 w-4 text-primary" />
+    <div className="p-5">
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">{label}</p>
+        <Icon className="h-4 w-4 shrink-0 text-muted-foreground/70" />
       </div>
-      <p className="mt-4 text-3xl font-semibold">{value}</p>
-    </Card>
+      <p className="mt-3 text-2xl font-semibold tracking-tight tabular-nums text-foreground">{value}</p>
+    </div>
   );
 }
 
 function Empty({ children }: { children: string }) {
-  return <p className="rounded-md border border-dashed border-border p-4 text-sm text-muted-foreground">{children}</p>;
+  return <p className="py-4 text-sm text-muted-foreground">{children}</p>;
 }
 
 function ratioPercent(value: number, comparison: number) {
@@ -65,13 +65,14 @@ function ratioPercent(value: number, comparison: number) {
   return Math.max(0, Math.min(100, Math.round((value / total) * 100)));
 }
 
-function GaugeCard({
+function FinanceMetricBar({
   title,
   primaryValue,
   secondaryValue,
   primaryLabel,
   secondaryLabel,
   icon: Icon,
+  barClassName,
 }: {
   title: string;
   primaryValue: number;
@@ -79,85 +80,66 @@ function GaugeCard({
   primaryLabel: string;
   secondaryLabel: string;
   icon: typeof Users;
+  barClassName: string;
 }) {
   const percent = ratioPercent(primaryValue, secondaryValue);
 
   return (
-    <Card className="p-4">
-      <div className="mb-4 flex items-center justify-between gap-3">
+    <div className="p-5">
+      <div className="flex items-center justify-between gap-3">
+        <div className="flex items-center gap-2">
+          <Icon className="h-4 w-4 shrink-0 text-muted-foreground/70" />
+          <h2 className="text-sm font-semibold text-foreground">{title}</h2>
+        </div>
+        <span className="text-sm font-semibold tabular-nums text-foreground">{percent}%</span>
+      </div>
+      <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-muted">
+        <div
+          className={`h-full rounded-full transition-all ${barClassName}`}
+          style={{ width: `${percent}%` }}
+        />
+      </div>
+      <div className="mt-4 grid grid-cols-2 gap-4 text-sm">
         <div>
-          <h2 className="text-base font-semibold">{title}</h2>
-          <p className="text-sm text-muted-foreground">
-            {primaryLabel} / {secondaryLabel}
-          </p>
+          <p className="text-xs text-muted-foreground">{primaryLabel}</p>
+          <p className="mt-0.5 font-semibold tabular-nums text-foreground">{fromCents(primaryValue)}</p>
         </div>
-        <Icon className="h-5 w-5 text-primary" />
-      </div>
-      <div className="mx-auto w-full max-w-[260px]">
-        <div className="relative aspect-[2/1]">
-          <svg className="h-full w-full overflow-visible" viewBox="0 0 220 120" role="img" aria-label={`${title}: ${percent}% ${primaryLabel.toLowerCase()}`}>
-            <path
-              d="M 20 110 A 90 90 0 0 1 200 110"
-              fill="none"
-              pathLength={100}
-              stroke="hsl(var(--accent))"
-              strokeLinecap="round"
-              strokeWidth="18"
-            />
-            <path
-              d="M 20 110 A 90 90 0 0 1 200 110"
-              fill="none"
-              pathLength={100}
-              stroke="hsl(var(--primary))"
-              strokeDasharray={`${percent} 100`}
-              strokeLinecap="round"
-              strokeWidth="18"
-            />
-          </svg>
-          <div className="absolute inset-x-0 bottom-0 text-center">
-            <p className="text-3xl font-semibold">{percent}%</p>
-            <p className="text-xs text-muted-foreground">{primaryLabel}</p>
-          </div>
+        <div className="text-right">
+          <p className="text-xs text-muted-foreground">{secondaryLabel}</p>
+          <p className="mt-0.5 font-semibold tabular-nums text-foreground">{fromCents(secondaryValue)}</p>
         </div>
       </div>
-      <div className="mt-4 grid grid-cols-2 gap-3 text-sm">
-        <div className="rounded-md border border-border p-3">
-          <p className="text-muted-foreground">{primaryLabel}</p>
-          <p className="mt-1 font-semibold">{fromCents(primaryValue)}</p>
-        </div>
-        <div className="rounded-md border border-border p-3">
-          <p className="text-muted-foreground">{secondaryLabel}</p>
-          <p className="mt-1 font-semibold">{fromCents(secondaryValue)}</p>
-        </div>
-      </div>
-    </Card>
+    </div>
   );
 }
 
 function EventList({ title, events, type }: { title: string; events: (Training | Match)[]; type: "training" | "match" }) {
   return (
-    <Card className="p-4">
-      <h2 className="mb-3 text-base font-semibold">{title}</h2>
-      <div className="space-y-3">
-        {events.map((event) => {
-          const isMatch = type === "match";
-          const match = event as Match;
-          const training = event as Training;
-          return (
-            <div key={`${type}-${event.id}`} className="rounded-md border border-border p-3 text-sm">
-              <div className="flex flex-wrap items-start justify-between gap-2">
-                <div>
-                  <p className="font-medium">{isMatch ? `vs ${match.opponentName}` : training.title}</p>
-                  <p className="text-muted-foreground">{isMatch ? match.homeTeam.name : training.team.name}</p>
+    <Card className="p-5">
+      <h2 className="mb-3 text-sm font-semibold text-foreground">{title}</h2>
+      {events.length === 0 ? (
+        <Empty>Nessun evento in programma</Empty>
+      ) : (
+        <div className="divide-y divide-border">
+          {events.map((event) => {
+            const isMatch = type === "match";
+            const match = event as Match;
+            const training = event as Training;
+            return (
+              <div key={`${type}-${event.id}`} className="py-3 text-sm first:pt-0 last:pb-0">
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div>
+                    <p className="font-medium text-foreground">{isMatch ? `vs ${match.opponentName}` : training.title}</p>
+                    <p className="text-xs text-muted-foreground">{isMatch ? match.homeTeam.name : training.team.name}</p>
+                  </div>
+                  <p className="text-xs tabular-nums text-muted-foreground">{isoDateTime(event.startsAt)}</p>
                 </div>
-                <p className="text-muted-foreground">{isoDateTime(event.startsAt)}</p>
+                <p className="mt-1 text-xs text-muted-foreground">{event.location}</p>
               </div>
-              <p className="mt-2 text-muted-foreground">{event.location}</p>
-            </div>
-          );
-        })}
-        {events.length === 0 && <Empty>Nessun evento in programma</Empty>}
-      </div>
+            );
+          })}
+        </div>
+      )}
     </Card>
   );
 }
@@ -165,36 +147,36 @@ function EventList({ title, events, type }: { title: string; events: (Training |
 function SuperAdminOverview({ overview }: { overview: Extract<Overview, { role: "SUPER_ADMIN" }> }) {
   return (
     <>
-      <section className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <StatCard label="Società" value={overview.totals.organizations} icon={Shield} />
-        <StatCard label="Squadre" value={overview.organizations.reduce((sum, item) => sum + item._count.teams, 0)} icon={Users} />
-        <StatCard label="Giocatori" value={overview.organizations.reduce((sum, item) => sum + item._count.players, 0)} icon={Users} />
-        <StatCard label="Partite" value={overview.organizations.reduce((sum, item) => sum + item._count.matches, 0)} icon={Trophy} />
-      </section>
+      <Card className="mb-6 grid divide-y divide-border sm:grid-cols-2 sm:divide-y-0 lg:grid-cols-4 lg:divide-x">
+        <KpiCell label="Società" value={overview.totals.organizations} icon={Shield} />
+        <KpiCell label="Squadre" value={overview.organizations.reduce((sum, item) => sum + item._count.teams, 0)} icon={Users} />
+        <KpiCell label="Giocatori" value={overview.organizations.reduce((sum, item) => sum + item._count.players, 0)} icon={Users} />
+        <KpiCell label="Partite" value={overview.organizations.reduce((sum, item) => sum + item._count.matches, 0)} icon={Trophy} />
+      </Card>
       <Card className="overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full min-w-[860px] text-left text-sm">
-            <thead className="bg-muted text-muted-foreground">
+            <thead className="bg-muted/40 text-muted-foreground">
               <tr>
-                <th className="px-4 py-3 font-medium">Società</th>
-                <th className="px-4 py-3 font-medium">Slug</th>
-                <th className="px-4 py-3 font-medium">Piano</th>
-                <th className="px-4 py-3 font-medium">Utenti</th>
-                <th className="px-4 py-3 font-medium">Squadre</th>
-                <th className="px-4 py-3 font-medium">Giocatori</th>
-                <th className="px-4 py-3 font-medium">Allenatori</th>
+                <th className="px-4 py-3 text-[11px] font-semibold uppercase tracking-wider">Società</th>
+                <th className="px-4 py-3 text-[11px] font-semibold uppercase tracking-wider">Slug</th>
+                <th className="px-4 py-3 text-[11px] font-semibold uppercase tracking-wider">Piano</th>
+                <th className="px-4 py-3 text-[11px] font-semibold uppercase tracking-wider">Utenti</th>
+                <th className="px-4 py-3 text-[11px] font-semibold uppercase tracking-wider">Squadre</th>
+                <th className="px-4 py-3 text-[11px] font-semibold uppercase tracking-wider">Giocatori</th>
+                <th className="px-4 py-3 text-[11px] font-semibold uppercase tracking-wider">Allenatori</th>
               </tr>
             </thead>
             <tbody>
               {overview.organizations.map((organization) => (
-                <tr key={organization.id} className="border-t border-border">
+                <tr key={organization.id} className="border-t border-border transition-colors hover:bg-muted/30">
                   <td className="px-4 py-3 font-medium">{organization.name}</td>
-                  <td className="px-4 py-3">{organization.slug}</td>
+                  <td className="px-4 py-3 text-muted-foreground">{organization.slug}</td>
                   <td className="px-4 py-3">{organization.subscription}</td>
-                  <td className="px-4 py-3">{organization._count.users}</td>
-                  <td className="px-4 py-3">{organization._count.teams}</td>
-                  <td className="px-4 py-3">{organization._count.players}</td>
-                  <td className="px-4 py-3">{organization._count.coaches}</td>
+                  <td className="px-4 py-3 tabular-nums">{organization._count.users}</td>
+                  <td className="px-4 py-3 tabular-nums">{organization._count.teams}</td>
+                  <td className="px-4 py-3 tabular-nums">{organization._count.players}</td>
+                  <td className="px-4 py-3 tabular-nums">{organization._count.coaches}</td>
                 </tr>
               ))}
             </tbody>
@@ -208,30 +190,32 @@ function SuperAdminOverview({ overview }: { overview: Extract<Overview, { role: 
 function DirectorOverview({ overview }: { overview: Extract<Overview, { role: "DIRECTOR" }> }) {
   return (
     <>
-      <section className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <StatCard label="Partite prossimo mese" value={overview.totals.matches} icon={Trophy} />
-        <StatCard label="Allenamenti prossimo mese" value={overview.totals.trainings} icon={CalendarDays} />
-        <StatCard label="Giocatori" value={overview.totals.totalPlayers} icon={Users} />
-        <StatCard label="Giocatori con quote aperte" value={overview.totals.playersWithDuePayments} icon={CreditCard} />
-      </section>
-      <section className="mb-6 grid gap-4 xl:grid-cols-2">
-        <GaugeCard
-          title="Spese vs pagamenti"
+      <Card className="mb-6 grid divide-y divide-border sm:grid-cols-2 sm:divide-y-0 lg:grid-cols-4 lg:divide-x">
+        <KpiCell label="Partite prossimo mese" value={overview.totals.matches} icon={Trophy} />
+        <KpiCell label="Allenamenti prossimo mese" value={overview.totals.trainings} icon={CalendarDays} />
+        <KpiCell label="Giocatori" value={overview.totals.totalPlayers} icon={Users} />
+        <KpiCell label="Con quote aperte" value={overview.totals.playersWithDuePayments} icon={CreditCard} />
+      </Card>
+      <Card className="mb-6 grid divide-y divide-border xl:grid-cols-2 xl:divide-x xl:divide-y-0">
+        <FinanceMetricBar
+          title="Spese su pagamenti"
           primaryValue={overview.totals.expenseAmountCents}
           secondaryValue={overview.totals.paymentAmountCents}
           primaryLabel="Spese"
           secondaryLabel="Pagamenti"
           icon={Euro}
+          barClassName="bg-foreground"
         />
-        <GaugeCard
-          title="Incassato vs da incassare"
+        <FinanceMetricBar
+          title="Incassato su totale"
           primaryValue={overview.totals.receivedPaymentAmountCents}
           secondaryValue={overview.totals.pendingPaymentAmountCents}
           primaryLabel="Incassato"
           secondaryLabel="Da incassare"
           icon={CreditCard}
+          barClassName="bg-primary"
         />
-      </section>
+      </Card>
       <div className="grid gap-6 xl:grid-cols-2">
         <EventList title="Partite prossimo mese" events={overview.matches} type="match" />
         <EventList title="Allenamenti prossimo mese" events={overview.trainings} type="training" />
@@ -256,22 +240,23 @@ function PlayerOverview({ overview }: { overview: Extract<Overview, { role: "PLA
         <EventList title="Prossime partite" events={overview.matches} type="match" />
         <EventList title="Prossimi allenamenti" events={overview.trainings} type="training" />
       </div>
-      <Card className="p-4">
-        <h2 className="mb-3 text-base font-semibold">Quote da pagare</h2>
-        <div className="space-y-3">
-          {overview.payments.map((payment) => (
-            <div key={payment.id} className="rounded-md border border-border p-3 text-sm">
-              <div className="flex items-start justify-between gap-3">
+      <Card className="p-5">
+        <h2 className="mb-3 text-sm font-semibold text-foreground">Quote da pagare</h2>
+        {overview.payments.length === 0 ? (
+          <Empty>Nessuna quota da pagare</Empty>
+        ) : (
+          <div className="divide-y divide-border">
+            {overview.payments.map((payment) => (
+              <div key={payment.id} className="flex items-start justify-between gap-3 py-3 text-sm first:pt-0 last:pb-0">
                 <div>
-                  <p className="font-medium">{payment.description}</p>
-                  <p className="text-muted-foreground">Scadenza {isoDate(payment.dueDate)}</p>
+                  <p className="font-medium text-foreground">{payment.description}</p>
+                  <p className="text-xs tabular-nums text-muted-foreground">Scadenza {isoDate(payment.dueDate)}</p>
                 </div>
-                <p className="font-semibold">{fromCents(payment.amountCents)}</p>
+                <p className="shrink-0 font-semibold tabular-nums text-foreground">{fromCents(payment.amountCents)}</p>
               </div>
-            </div>
-          ))}
-          {overview.payments.length === 0 && <Empty>Nessuna quota da pagare</Empty>}
-        </div>
+            ))}
+          </div>
+        )}
       </Card>
     </div>
   );
@@ -311,7 +296,7 @@ export default function DashboardPage() {
     <>
       <PageHeader title={titleForRole(role)} description="Riepilogo operativo per il tuo ruolo." />
       {loading && <OverviewSkeleton />}
-      {error && <p className="text-sm text-primary">{error}</p>}
+      {error && <p className="text-sm text-[#B42318] dark:text-red-400">{error}</p>}
       {overview?.role === "SUPER_ADMIN" && <SuperAdminOverview overview={overview} />}
       {overview?.role === "DIRECTOR" && <DirectorOverview overview={overview} />}
       {overview?.role === "COACH" && <CoachOverview overview={overview} />}

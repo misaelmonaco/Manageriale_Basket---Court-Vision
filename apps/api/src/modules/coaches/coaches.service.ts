@@ -8,6 +8,16 @@ import { TenantService } from "../../shared/tenant/tenant.service";
 import { CreateCoachDto } from "./dto/create-coach.dto";
 import { UpdateCoachDto } from "./dto/update-coach.dto";
 
+const coachUserSelect = {
+  id: true,
+  username: true,
+  firstName: true,
+  lastName: true,
+  email: true,
+  mustCompleteOnboarding: true,
+  emailVerifiedAt: true,
+} as const;
+
 @Injectable()
 export class CoachesService {
   constructor(
@@ -20,7 +30,7 @@ export class CoachesService {
     const organizationId = await this.tenant.resolveForUserOrSlug(user);
     return this.prisma.coach.findMany({
       where: { organizationId },
-      include: { user: { select: { id: true, firstName: true, lastName: true, email: true } }, teams: true }
+      include: { user: { select: coachUserSelect }, teams: true }
     });
   }
 
@@ -28,7 +38,7 @@ export class CoachesService {
     const organizationId = await this.tenant.resolveForUserOrSlug(user);
     return this.prisma.coach.findUniqueOrThrow({
       where: { id, organizationId },
-      include: { user: { select: { id: true, firstName: true, lastName: true, email: true } }, teams: true },
+      include: { user: { select: coachUserSelect }, teams: true },
     });
   }
 
@@ -37,16 +47,56 @@ export class CoachesService {
     return this.prisma.coach.update({
       where: { id, organizationId },
       data: dto,
-      include: { user: { select: { id: true, firstName: true, lastName: true, email: true } }, teams: true },
+      include: { user: { select: coachUserSelect }, teams: true },
     });
   }
 
   async create(user: RequestUser, dto: CreateCoachDto) {
     const organizationId = await this.tenant.resolveForUserOrSlug(user, dto.organizationSlug);
-    const userId = dto.userId ?? (await this.createLinkedUser(organizationId, dto));
-    if (!userId) throw new BadRequestException("Coach user data is required.");
-    await this.assertUserInTenant(organizationId, userId);
-    return this.prisma.coach.create({ data: { userId, licenseNumber: dto.licenseNumber, organizationId } });
+
+    if (dto.userId) {
+      await this.assertUserInTenant(organizationId, dto.userId);
+      return this.prisma.coach.create({
+        data: { userId: dto.userId, licenseNumber: dto.licenseNumber, organizationId },
+        include: { user: { select: coachUserSelect }, teams: true },
+      });
+    }
+
+    const username = dto.username?.trim().toLowerCase();
+    if (!username || !dto.password) {
+      throw new BadRequestException("Username and temporary password are required.");
+    }
+    const firstName = dto.firstName?.trim();
+    if (!firstName) {
+      throw new BadRequestException("First name is required.");
+    }
+
+    const existing = await this.prisma.user.findFirst({
+      where: { username: { equals: username, mode: "insensitive" } }
+    });
+    if (existing) throw new ConflictException("Questo username è già in uso.");
+
+    const passwordHash = await bcrypt.hash(dto.password, Number(this.config.get("BCRYPT_SALT_ROUNDS") ?? 12));
+    return this.prisma.$transaction(async (tx) => {
+      const createdUser = await tx.user.create({
+        data: {
+          organizationId,
+          username,
+          email: null,
+          emailVerifiedAt: null,
+          mustCompleteOnboarding: true,
+          passwordHash,
+          firstName,
+          lastName: dto.lastName?.trim() ?? "",
+          role: Role.COACH,
+        },
+      });
+
+      return tx.coach.create({
+        data: { userId: createdUser.id, licenseNumber: dto.licenseNumber, organizationId },
+        include: { user: { select: coachUserSelect }, teams: true },
+      });
+    });
   }
 
   async remove(user: RequestUser, id: string) {
@@ -57,32 +107,5 @@ export class CoachesService {
   private async assertUserInTenant(organizationId: string, userId: string) {
     const count = await this.prisma.user.count({ where: { id: userId, organizationId } });
     if (count !== 1) throw new ForbiddenException("User does not belong to this organization.");
-  }
-
-  private async createLinkedUser(organizationId: string, dto: CreateCoachDto) {
-    if (!dto.email || !dto.password) return undefined;
-
-    const username = dto.username?.trim() || dto.email.split("@")[0];
-    const existing = await this.prisma.user.findFirst({
-      where: { OR: [{ email: dto.email }, { username }] }
-    });
-    if (existing) throw new ConflictException("A user with this email or username already exists.");
-
-    const firstName = dto.firstName?.trim() || username;
-    const lastName = dto.lastName?.trim() ?? "";
-    if (!firstName) throw new BadRequestException("First name is required.");
-
-    const created = await this.prisma.user.create({
-      data: {
-        organizationId,
-        username,
-        email: dto.email,
-        passwordHash: await bcrypt.hash(dto.password, Number(this.config.get("BCRYPT_SALT_ROUNDS") ?? 12)),
-        firstName,
-        lastName,
-        role: Role.COACH
-      }
-    });
-    return created.id;
   }
 }

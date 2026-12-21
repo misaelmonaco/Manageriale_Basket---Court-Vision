@@ -1,4 +1,4 @@
-import { ForbiddenException } from "@nestjs/common";
+import { ConflictException, ForbiddenException } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { Role } from "@prisma/client";
 import { PrismaService } from "../../prisma/prisma.service";
@@ -65,5 +65,61 @@ describe("PlayersService PARENT & PLAYER visibility", () => {
 
     await expect(service.findOne(userWith(Role.PLAYER, "other-player"), "p-1")).rejects.toThrow(ForbiddenException);
     await expect(service.findOne(userWith(Role.PARENT, "other-parent"), "p-1")).rejects.toThrow(ForbiddenException);
+  });
+
+  it("provisions a linked PLAYER user without email and requiring onboarding, and rejects duplicate username", async () => {
+    const userCreate = jest.fn().mockResolvedValue({ id: "u-new-1" });
+    const playerCreate = jest.fn().mockResolvedValue({ id: "p-new-1", userId: "u-new-1" });
+    const prisma = {
+      user: {
+        findFirst: jest.fn().mockResolvedValueOnce({ id: "existing" }).mockResolvedValueOnce(null),
+      },
+      $transaction: jest.fn(async (cb: (tx: unknown) => Promise<unknown>) =>
+        cb({
+          user: { create: userCreate },
+          player: { create: playerCreate },
+        }),
+      ),
+    } as unknown as PrismaService;
+    const repository = { countTenantTeams: jest.fn().mockResolvedValue(1) } as unknown as PlayersRepository;
+    const tenant = { resolveForUserOrSlug: jest.fn().mockResolvedValue(ORG) } as unknown as TenantService;
+    const config = { get: jest.fn().mockReturnValue(4) } as unknown as ConfigService;
+    const service = new PlayersService(repository, tenant, prisma, config);
+
+    const dto = {
+      username: "  Mario.Rossi ",
+      password: "TempPassword123!",
+      firstName: "Mario",
+      lastName: "Rossi",
+      birthDate: new Date("2008-05-10"),
+      jerseyNumber: 7,
+    };
+
+    await expect(service.create(userWith(Role.DIRECTOR, "dir-1"), dto)).rejects.toThrow(ConflictException);
+
+    await service.create(userWith(Role.DIRECTOR, "dir-1"), dto);
+    expect(userCreate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          organizationId: ORG,
+          username: "mario.rossi",
+          email: null,
+          emailVerifiedAt: null,
+          mustCompleteOnboarding: true,
+          firstName: "Mario",
+          lastName: "Rossi",
+          role: Role.PLAYER,
+        }),
+      }),
+    );
+    expect(playerCreate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          organizationId: ORG,
+          userId: "u-new-1",
+          jerseyNumber: 7,
+        }),
+      }),
+    );
   });
 });

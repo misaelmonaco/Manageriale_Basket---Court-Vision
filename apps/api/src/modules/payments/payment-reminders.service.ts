@@ -12,7 +12,7 @@ type ReminderSummary = {
   paymentsReminded: number;
 };
 
-type RecipientAccount = { email: string; firstName: string; lastName: string };
+type RecipientAccount = { email: string | null; firstName: string; lastName: string };
 
 function sleep(ms: number) {
   if (ms <= 0) return Promise.resolve();
@@ -21,7 +21,7 @@ function sleep(ms: number) {
 
 function deduplicateRecipients(accounts: Array<RecipientAccount | null | undefined>) {
   const seen = new Set<string>();
-  const unique: Array<{ normalizedEmail: string; account: RecipientAccount }> = [];
+  const unique: Array<{ normalizedEmail: string; account: RecipientAccount & { email: string } }> = [];
 
   for (const account of accounts) {
     const email = account?.email?.trim();

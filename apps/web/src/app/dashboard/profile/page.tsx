@@ -14,7 +14,7 @@ import { apiFetch, clientAuth, updateOwnPassword } from "@/lib/api";
 type Profile = {
   id: string;
   organizationId: string | null;
-  email: string;
+  email: string | null;
   username: string | null;
   firstName: string;
   lastName: string;
@@ -110,7 +110,7 @@ export default function ProfilePage() {
               </div>
               <div>
                 <dt className="text-muted-foreground">Email</dt>
-                <dd className="break-words font-medium">{profile.email}</dd>
+                <dd className="break-words font-medium">{profile.email ?? "-"}</dd>
               </div>
               <div>
                 <dt className="text-muted-foreground">Username</dt>

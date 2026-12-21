@@ -52,8 +52,9 @@ export class RateLimitGuard implements CanActivate {
     const parts = [route, this.clientIp(request)];
 
     if (options.perEmail) {
-      const email = (request.body as { email?: unknown } | undefined)?.email;
-      if (typeof email === "string") parts.push(email.trim().toLowerCase());
+      const body = request.body as { identifier?: unknown; email?: unknown } | undefined;
+      const account = body?.identifier ?? body?.email;
+      if (typeof account === "string") parts.push(account.trim().toLowerCase());
     }
 
     return parts.join("|");

@@ -1,4 +1,9 @@
-import { AuthSession, RegisterResponse } from "@basket/contracts";
+import {
+  AuthSession,
+  CompleteOnboardingResponse,
+  LoginResponse,
+  RegisterResponse,
+} from "@basket/contracts";
 import {
   accessToken,
   clearSession,
@@ -18,7 +23,13 @@ type ApiInit = RequestInit & {
 };
 
 /** Routes that must never trigger a refresh, or the retry would recurse. */
-const NO_REFRESH_PATHS = ["/auth/login", "/auth/refresh", "/auth/logout", "/auth/register"];
+const NO_REFRESH_PATHS = [
+  "/auth/login",
+  "/auth/refresh",
+  "/auth/logout",
+  "/auth/register",
+  "/auth/complete-onboarding",
+];
 
 /**
  * Shared across concurrent callers: a dashboard page firing five requests at
@@ -170,10 +181,22 @@ export function deleteResource(path: string) {
   });
 }
 
-export function login(email: string, password: string) {
-  return apiFetch<AuthSession>("/auth/login", {
+export function login(identifier: string, password: string) {
+  return apiFetch<LoginResponse>("/auth/login", {
     method: "POST",
-    body: JSON.stringify({ email, password }),
+    body: JSON.stringify({ identifier, password }),
+  });
+}
+
+export function completeOnboarding(payload: {
+  onboardingToken: string;
+  username: string;
+  email: string;
+  password: string;
+}) {
+  return apiFetch<CompleteOnboardingResponse>("/auth/complete-onboarding", {
+    method: "POST",
+    body: JSON.stringify(payload),
   });
 }
 
@@ -184,7 +207,7 @@ export type RegisterPayload = {
   firstName?: string;
   lastName?: string;
   birthDate: string;
-  role: "PLAYER" | "DIRECTOR" | "COACH" | "SUPER_ADMIN";
+  role: "DIRECTOR";
   organizationName?: string;
   organizationSlug?: string;
 };
@@ -200,10 +223,10 @@ export function verifyEmail(token: string) {
   return apiFetch<{ success: boolean }>(`/auth/verify-email?token=${encodeURIComponent(token)}`);
 }
 
-export function resendVerification(email: string) {
+export function resendVerification(identifier: string) {
   return apiFetch<{ success: boolean }>("/auth/resend-verification", {
     method: "POST",
-    body: JSON.stringify({ email }),
+    body: JSON.stringify({ identifier }),
   });
 }
 

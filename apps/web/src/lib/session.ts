@@ -1,7 +1,8 @@
-import { AuthSession } from "@basket/contracts";
+import { AuthSession, OnboardingChallenge } from "@basket/contracts";
 
 const ACCESS_TOKEN = "accessToken";
 const REFRESH_TOKEN = "refreshToken";
+const ONBOARDING_KEY = "pendingOnboarding";
 
 /** Everything the app keeps about the signed-in user, cleared as one unit. */
 const SESSION_KEYS = [
@@ -58,7 +59,7 @@ export function storeSession(session: AuthSession) {
     store.removeItem("selectedOrganizationName");
     store.setItem("firstName", session.user.firstName);
     store.setItem("lastName", session.user.lastName);
-    store.setItem("email", session.user.email);
+    store.setItem("email", session.user.email ?? "");
   } catch {
     // A full or blocked storage must not break the sign-in itself.
   }
@@ -85,6 +86,48 @@ export function clearSession() {
     for (const key of SESSION_KEYS) store.removeItem(key);
   } catch {
     // Nothing else to do: the tokens are rejected by the API anyway.
+  }
+}
+
+function sessionStore() {
+  if (typeof window === "undefined") return null;
+  try {
+    return window.sessionStorage;
+  } catch {
+    return null;
+  }
+}
+
+export function storeOnboardingChallenge(challenge: OnboardingChallenge) {
+  const store = sessionStore();
+  if (!store) return;
+  try {
+    store.setItem(ONBOARDING_KEY, JSON.stringify(challenge));
+  } catch {
+    // Ignore blocked sessionStorage.
+  }
+}
+
+export function readOnboardingChallenge(): OnboardingChallenge | null {
+  const store = sessionStore();
+  if (!store) return null;
+  try {
+    const raw = store.getItem(ONBOARDING_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as OnboardingChallenge;
+    return parsed?.requiresOnboarding && parsed?.onboardingToken ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+export function clearOnboardingChallenge() {
+  const store = sessionStore();
+  if (!store) return;
+  try {
+    store.removeItem(ONBOARDING_KEY);
+  } catch {
+    // Ignore blocked sessionStorage.
   }
 }
 

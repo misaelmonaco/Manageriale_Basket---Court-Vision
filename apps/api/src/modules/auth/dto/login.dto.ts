@@ -1,10 +1,16 @@
-import { ApiProperty } from "@nestjs/swagger";
-import { IsEmail, IsString, MinLength } from "class-validator";
+import { ApiProperty, ApiPropertyOptional } from "@nestjs/swagger";
+import { IsOptional, IsString, MinLength } from "class-validator";
 
 export class LoginDto {
-  @ApiProperty({ example: "director@club.com" })
-  @IsEmail()
-  email!: string;
+  @ApiPropertyOptional({ example: "mario.rossi oppure director@club.com" })
+  @IsOptional()
+  @IsString()
+  identifier?: string;
+
+  @ApiPropertyOptional({ example: "director@club.com" })
+  @IsOptional()
+  @IsString()
+  email?: string;
 
   @ApiProperty({ minLength: 8 })
   @IsString()

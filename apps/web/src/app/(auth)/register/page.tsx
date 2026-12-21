@@ -1,40 +1,30 @@
 "use client";
 
-import { Building2, Dumbbell, UserPlus } from "lucide-react";
+import {
+  AlertCircle,
+  Building2,
+  CheckCircle2,
+  Eye,
+  EyeOff,
+  Loader2,
+  Lock,
+  Mail,
+  User,
+  UserPlus,
+} from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
+import {
+  AuthShell,
+  authInputBaseClass,
+  authInputNoIconClass,
+  authLinkClass,
+  authPrimaryButtonClass,
+} from "@/components/auth-shell";
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { register, type RegisterPayload } from "@/lib/api";
+import { register } from "@/lib/api";
 import { cn } from "@/lib/utils";
-
-const registrationRoles = [
-  {
-    value: "DIRECTOR",
-    label: "Societa",
-    description: "Creo una nuova organizzazione e la gestisco come dirigente.",
-    icon: Building2,
-  },
-  {
-    value: "PLAYER",
-    label: "Giocatore",
-    description:
-      "Mi iscrivo come atleta e posso indicare lo slug della societa.",
-    icon: UserPlus,
-  },
-  {
-    value: "COACH",
-    label: "Coach",
-    description: "Mi iscrivo come allenatore e posso collegarmi a una societa.",
-    icon: Dumbbell,
-  },
-] satisfies {
-  value: RegisterPayload["role"];
-  label: string;
-  description: string;
-  icon: typeof Building2;
-}[];
 
 export default function RegisterPage() {
   const [form, setForm] = useState({
@@ -45,16 +35,14 @@ export default function RegisterPage() {
     firstName: "",
     lastName: "",
     birthDate: "",
-    role: "DIRECTOR" as RegisterPayload["role"],
     organizationName: "",
     organizationSlug: "",
   });
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
-  const selectedRole =
-    registrationRoles.find((role) => role.value === form.role) ??
-    registrationRoles[0]!;
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -75,15 +63,11 @@ export default function RegisterPage() {
         firstName: form.firstName || undefined,
         lastName: form.lastName || undefined,
         birthDate: form.birthDate,
-        role: form.role,
-        organizationName:
-          form.role === "DIRECTOR"
-            ? form.organizationName || undefined
-            : undefined,
+        role: "DIRECTOR",
+        organizationName: form.organizationName || undefined,
         organizationSlug: form.organizationSlug || undefined,
       });
-      setForm((current) => ({
-        ...current,
+      setForm({
         username: "",
         email: "",
         password: "",
@@ -93,12 +77,12 @@ export default function RegisterPage() {
         birthDate: "",
         organizationName: "",
         organizationSlug: "",
-      }));
+      });
       const successMessage = !response.requiresEmailVerification
-        ? "Account creato. Ora puoi accedere."
+        ? "Account dirigente creato. Ora puoi accedere."
         : response.emailVerificationSent
-          ? "Account creato. Controlla la tua email e apri il link di verifica prima di accedere."
-          : "Account creato, ma l'email di verifica non e stata inviata. Controlla la configurazione SMTP.";
+          ? "Account dirigente creato. Controlla la tua email e apri il link di verifica prima di accedere."
+          : "Account creato, ma l'email di verifica non è stata inviata. Controlla la configurazione email.";
       setSuccess(successMessage);
     } catch (submitError) {
       setError(
@@ -112,205 +96,238 @@ export default function RegisterPage() {
   }
 
   return (
-    <main className="flex min-h-screen items-center justify-center bg-muted/30 px-4 py-24">
-      <Card className="relative mt-12 w-full max-w-3xl overflow-visible p-6 pt-24">
-        <div className="absolute left-1/2 top-0 flex h-32 w-56 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border border-border bg-background px-5 shadow-sm">
-          <img src="/logo/logo_court_vision.svg" alt="CourtVision" className="max-h-24 w-full object-contain" />
-        </div>
-        <div className="mb-6 text-center">
-          <h1 className="text-2xl font-semibold">Registrazione</h1>
-        </div>
+    <AuthShell
+      maxWidthClass="max-w-[540px]"
+      heroTitle="Registra la tua società."
+      heroSubtitle="Crea l'account dirigente per gestire squadre, allenatori e atleti."
+    >
+      <div className="mb-6 space-y-1.5">
+        <h1 className="text-[24px] font-bold tracking-tight text-[#172033] dark:text-slate-100">
+          Registra la tua società
+        </h1>
+        <p className="text-[14px] text-[#5B6475] dark:text-slate-300">
+          Crea l&apos;account dirigente per iniziare a gestire il tuo club.
+        </p>
+      </div>
 
-        <div className="mb-6 grid gap-3 md:grid-cols-3">
-          {registrationRoles.map((role) => {
-            const Icon = role.icon;
-            const active = form.role === role.value;
-            return (
-              <button
-                key={role.value}
-                type="button"
-                className={cn(
-                  "rounded-md border border-border p-4 text-left transition hover:bg-muted",
-                  active && "border-primary bg-primary/10",
-                )}
-                onClick={() =>
-                  setForm((current) => ({
-                    ...current,
-                    role: role.value,
-                  }))
-                }
-              >
-                <Icon className="mb-3 h-5 w-5 text-primary" />
-                <p className="font-medium">{role.label}</p>
-                <p className="mt-1 text-sm text-muted-foreground">
-                  {role.description}
-                </p>
-              </button>
-            );
-          })}
-        </div>
+      <div className="mb-6 flex items-start gap-3 rounded-[8px] border border-[#E2E5EA] bg-[#F7F8FA] p-3.5 text-[13.5px] dark:border-border dark:bg-muted/40">
+        <Building2 className="mt-0.5 h-4 w-4 shrink-0 text-[#C9341F] dark:text-[#FF7A66]" />
+        <p className="leading-relaxed text-[#5B6475] dark:text-slate-300">
+          <strong className="font-semibold text-[#172033] dark:text-slate-100">
+            Solo per Dirigenti:
+          </strong>{" "}
+          giocatori e allenatori vengono creati dalla società e ricevono username e password temporanea per il primo accesso.
+        </p>
+      </div>
 
-        <form className="space-y-4" onSubmit={submit}>
-          <div className="rounded-md border border-border bg-muted/40 p-4 text-sm">
-            <p className="font-medium">{selectedRole.label}</p>
-            <p className="mt-1 text-muted-foreground">
-              {selectedRole.description}
-            </p>
-          </div>
-
-          <label className="block space-y-2">
-            <span className="text-sm font-medium">Nome utente</span>
+      <form className="space-y-4" onSubmit={submit}>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div className="space-y-1.5">
+            <label htmlFor="reg-first-name" className="block text-sm font-medium text-[#172033] dark:text-slate-200">
+              Nome
+            </label>
             <Input
-              autoComplete="username"
-              placeholder="nomeutente"
-              value={form.username}
-              onChange={(event) =>
-                setForm((current) => ({
-                  ...current,
-                  username: event.target.value,
-                }))
-              }
+              id="reg-first-name"
+              autoComplete="given-name"
+              placeholder="Mario"
+              className={authInputNoIconClass}
+              value={form.firstName}
+              onChange={(event) => setForm((c) => ({ ...c, firstName: event.target.value }))}
+            />
+          </div>
+          <div className="space-y-1.5">
+            <label htmlFor="reg-last-name" className="block text-sm font-medium text-[#172033] dark:text-slate-200">
+              Cognome
+            </label>
+            <Input
+              id="reg-last-name"
+              autoComplete="family-name"
+              placeholder="Rossi"
+              className={authInputNoIconClass}
+              value={form.lastName}
+              onChange={(event) => setForm((c) => ({ ...c, lastName: event.target.value }))}
+            />
+          </div>
+        </div>
+
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div className="space-y-1.5">
+            <label htmlFor="reg-username" className="block text-sm font-medium text-[#172033] dark:text-slate-200">
+              Username
+            </label>
+            <div className="relative">
+              <User className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#5B6475] dark:text-slate-400" />
+              <Input
+                id="reg-username"
+                autoComplete="username"
+                placeholder="mario.rossi"
+                className={authInputBaseClass}
+                value={form.username}
+                onChange={(event) => setForm((c) => ({ ...c, username: event.target.value }))}
+                required
+              />
+            </div>
+          </div>
+          <div className="space-y-1.5">
+            <label htmlFor="reg-birthdate" className="block text-sm font-medium text-[#172033] dark:text-slate-200">
+              Data di nascita
+            </label>
+            <Input
+              id="reg-birthdate"
+              type="date"
+              className={authInputNoIconClass}
+              value={form.birthDate}
+              onChange={(event) => setForm((c) => ({ ...c, birthDate: event.target.value }))}
               required
             />
+          </div>
+        </div>
+
+        <div className="space-y-1.5">
+          <label htmlFor="reg-email" className="block text-sm font-medium text-[#172033] dark:text-slate-200">
+            Email
           </label>
-          <label className="block space-y-2">
-            <span className="text-sm font-medium">Email</span>
+          <div className="relative">
+            <Mail className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#5B6475] dark:text-slate-400" />
             <Input
+              id="reg-email"
               type="email"
               autoComplete="email"
-              placeholder="utente@email.com"
+              placeholder="dirigente@societa.it"
+              className={authInputBaseClass}
               value={form.email}
-              onChange={(event) =>
-                setForm((current) => ({
-                  ...current,
-                  email: event.target.value,
-                }))
-              }
+              onChange={(event) => setForm((c) => ({ ...c, email: event.target.value }))}
               required
             />
-          </label>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <label className="block space-y-2">
-              <span className="text-sm font-medium">Nome</span>
-              <Input
-                autoComplete="given-name"
-                placeholder="Mario"
-                value={form.firstName}
-                onChange={(event) =>
-                  setForm((current) => ({
-                    ...current,
-                    firstName: event.target.value,
-                  }))
-                }
-              />
-            </label>
-            <label className="block space-y-2">
-              <span className="text-sm font-medium">Cognome</span>
-              <Input
-                autoComplete="family-name"
-                placeholder="Rossi"
-                value={form.lastName}
-                onChange={(event) =>
-                  setForm((current) => ({
-                    ...current,
-                    lastName: event.target.value,
-                  }))
-                }
-              />
-            </label>
           </div>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <label className="block space-y-2">
-              <span className="text-sm font-medium">Password</span>
+        </div>
+
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div className="space-y-1.5">
+            <label htmlFor="reg-password" className="block text-sm font-medium text-[#172033] dark:text-slate-200">
+              Password
+            </label>
+            <div className="relative">
+              <Lock className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#5B6475] dark:text-slate-400" />
               <Input
-                type="password"
+                id="reg-password"
+                type={showPassword ? "text" : "password"}
                 autoComplete="new-password"
-                placeholder="Password"
+                className={cn(authInputBaseClass, "pr-12")}
                 value={form.password}
-                onChange={(event) =>
-                  setForm((current) => ({
-                    ...current,
-                    password: event.target.value,
-                  }))
-                }
+                onChange={(event) => setForm((c) => ({ ...c, password: event.target.value }))}
                 required
                 minLength={8}
               />
+              <button
+                type="button"
+                onClick={() => setShowPassword((current) => !current)}
+                aria-label={showPassword ? "Nascondi password" : "Mostra password"}
+                className="absolute right-0.5 top-1/2 inline-flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-md text-[#5B6475] transition hover:bg-muted hover:text-[#172033] focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-[#1D4ED8]/25 dark:text-slate-400 dark:hover:text-slate-100"
+              >
+                {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+              </button>
+            </div>
+          </div>
+          <div className="space-y-1.5">
+            <label htmlFor="reg-confirm-password" className="block text-sm font-medium text-[#172033] dark:text-slate-200">
+              Conferma password
             </label>
-            <label className="block space-y-2">
-              <span className="text-sm font-medium">Conferma password</span>
+            <div className="relative">
+              <Lock className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#5B6475] dark:text-slate-400" />
               <Input
-                type="password"
+                id="reg-confirm-password"
+                type={showConfirmPassword ? "text" : "password"}
                 autoComplete="new-password"
-                placeholder="Conferma password"
+                className={cn(authInputBaseClass, "pr-12")}
                 value={form.confirmPassword}
-                onChange={(event) =>
-                  setForm((current) => ({
-                    ...current,
-                    confirmPassword: event.target.value,
-                  }))
-                }
+                onChange={(event) => setForm((c) => ({ ...c, confirmPassword: event.target.value }))}
                 required
                 minLength={8}
               />
-            </label>
+              <button
+                type="button"
+                onClick={() => setShowConfirmPassword((current) => !current)}
+                aria-label={showConfirmPassword ? "Nascondi conferma password" : "Mostra conferma password"}
+                className="absolute right-0.5 top-1/2 inline-flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-md text-[#5B6475] transition hover:bg-muted hover:text-[#172033] focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-[#1D4ED8]/25 dark:text-slate-400 dark:hover:text-slate-100"
+              >
+                {showConfirmPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+              </button>
+            </div>
           </div>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <label className="block space-y-2">
-              <span className="text-sm font-medium">Data di nascita</span>
-              <Input
-                type="date"
-                value={form.birthDate}
-                onChange={(event) =>
-                  setForm((current) => ({
-                    ...current,
-                    birthDate: event.target.value,
-                  }))
-                }
-                required
-              />
+        </div>
+
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div className="space-y-1.5">
+            <label htmlFor="reg-org-name" className="block text-sm font-medium text-[#172033] dark:text-slate-200">
+              Nome società
             </label>
-            <label className="block space-y-2">
-              <span className="text-sm font-medium">Slug societa</span>
-              <Input
-                pattern="[a-z0-9-]+"
-                placeholder="basket-roma"
-                value={form.organizationSlug}
-                onChange={(event) =>
-                  setForm((current) => ({
-                    ...current,
-                    organizationSlug: event.target.value,
-                  }))
-                }
-              />
-            </label>
+            <Input
+              id="reg-org-name"
+              placeholder="Basket Roma"
+              className={authInputNoIconClass}
+              value={form.organizationName}
+              onChange={(event) => setForm((c) => ({ ...c, organizationName: event.target.value }))}
+            />
           </div>
-          {form.role === "DIRECTOR" && (
-            <label className="block space-y-2">
-              <span className="text-sm font-medium">Nome societa</span>
-              <Input
-                placeholder="Basket Roma"
-                value={form.organizationName}
-                onChange={(event) =>
-                  setForm((current) => ({
-                    ...current,
-                    organizationName: event.target.value,
-                  }))
-                }
-              />
+          <div className="space-y-1.5">
+            <label htmlFor="reg-org-slug" className="block text-sm font-medium text-[#172033] dark:text-slate-200">
+              Slug società
             </label>
+            <Input
+              id="reg-org-slug"
+              pattern="[a-z0-9-]+"
+              placeholder="basket-roma"
+              className={authInputNoIconClass}
+              value={form.organizationSlug}
+              onChange={(event) => setForm((c) => ({ ...c, organizationSlug: event.target.value }))}
+            />
+          </div>
+        </div>
+
+        {error && (
+          <div
+            role="alert"
+            className="flex items-start gap-2.5 rounded-[8px] border border-[#FECDCA] bg-[#FEF3F2] px-3.5 py-2.5 text-sm text-[#B42318] dark:border-red-900/60 dark:bg-red-950/60 dark:text-red-200"
+          >
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+            <p>{error}</p>
+          </div>
+        )}
+
+        {success && (
+          <div
+            role="status"
+            className="flex items-start gap-2.5 rounded-[8px] border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-sm text-emerald-800 dark:border-emerald-900/60 dark:bg-emerald-950/60 dark:text-emerald-200"
+          >
+            <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
+            <p>{success}</p>
+          </div>
+        )}
+
+        <Button type="submit" className={authPrimaryButtonClass} disabled={loading}>
+          {loading ? (
+            <>
+              <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+              Registrazione in corso...
+            </>
+          ) : (
+            <>
+              <UserPlus className="mr-2 h-4 w-4" />
+              Registra la società
+            </>
           )}
-          {error && <p className="text-sm text-primary">{error}</p>}
-          {success && <p className="text-sm text-emerald-700">{success}</p>}
-          <Button className="w-full" disabled={loading}>
-            <UserPlus className="mr-2 h-4 w-4" />
-            {loading ? "Registrazione in corso" : "Registrati"}
-          </Button>
-        </form>
-        <Button asChild variant="ghost" className="mt-4 w-full">
-          <Link href="/login">Hai gia un account? Accedi</Link>
         </Button>
-      </Card>
-    </main>
+      </form>
+
+      <div className="mt-6 border-t border-[#E2E5EA] pt-5 text-center dark:border-border">
+        <p className="text-[14px] text-[#5B6475] dark:text-slate-300">
+          Hai già un account?{" "}
+          <Link href="/login" className={authLinkClass}>
+            Accedi
+          </Link>
+        </p>
+      </div>
+    </AuthShell>
   );
 }

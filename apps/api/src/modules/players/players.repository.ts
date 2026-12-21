@@ -14,7 +14,21 @@ export class PlayersRepository {
 
     return this.prisma.player.findMany({
       where,
-      include: { user: { select: { id: true, firstName: true, lastName: true, email: true } }, team: true, parents: true },
+      include: {
+        user: {
+          select: {
+            id: true,
+            username: true,
+            firstName: true,
+            lastName: true,
+            email: true,
+            mustCompleteOnboarding: true,
+            emailVerifiedAt: true,
+          },
+        },
+        team: true,
+        parents: true,
+      },
       orderBy: { createdAt: "desc" },
       skip: (query.page - 1) * query.pageSize,
       take: query.pageSize,
@@ -33,7 +47,19 @@ export class PlayersRepository {
     return this.prisma.player.findUniqueOrThrow({
       where: { id, organizationId },
       include: {
-        user: { select: { id: true, username: true, firstName: true, lastName: true, email: true, birthDate: true, isActive: true } },
+        user: {
+          select: {
+            id: true,
+            username: true,
+            firstName: true,
+            lastName: true,
+            email: true,
+            birthDate: true,
+            isActive: true,
+            mustCompleteOnboarding: true,
+            emailVerifiedAt: true,
+          },
+        },
         organization: { select: { id: true, name: true, slug: true } },
         team: { select: { id: true, name: true, category: true, season: true } },
         parents: { include: { parent: { select: { id: true, firstName: true, lastName: true, email: true } } } },
@@ -51,7 +77,17 @@ export class PlayersRepository {
       where: { id, organizationId },
       data,
       include: {
-        user: { select: { id: true, firstName: true, lastName: true, email: true } },
+        user: {
+          select: {
+            id: true,
+            username: true,
+            firstName: true,
+            lastName: true,
+            email: true,
+            mustCompleteOnboarding: true,
+            emailVerifiedAt: true,
+          },
+        },
         team: { select: { id: true, name: true, category: true, season: true } },
       },
     });

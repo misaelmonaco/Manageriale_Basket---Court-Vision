@@ -22,8 +22,8 @@ export function DataTable({ columns, rows }: { columns: string[]; rows: React.Re
                 }
                 return (
                   <div key={cellIndex} className="grid gap-1">
-                    <dt className="text-xs font-medium uppercase text-muted-foreground">{label}</dt>
-                    <dd className="min-w-0 break-words text-foreground">{cell}</dd>
+                    <dt className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">{label}</dt>
+                    <dd className="min-w-0 break-words tabular-nums text-foreground">{cell}</dd>
                   </div>
                 );
               })}
@@ -33,25 +33,35 @@ export function DataTable({ columns, rows }: { columns: string[]; rows: React.Re
       </div>
       <Card className="hidden overflow-hidden sm:block">
         <div className="overflow-x-auto">
-        <table className="w-full min-w-[680px] text-left text-sm">
-          <thead className="bg-muted text-muted-foreground">
-            <tr>{columns.map((column) => <th key={column} className="px-4 py-3 font-medium">{column}</th>)}</tr>
-          </thead>
-          <tbody>
-            {rows.length === 0 && (
+          <table className="w-full min-w-[680px] text-left text-sm">
+            <thead className="bg-muted/40 text-muted-foreground">
               <tr>
-                <td className="px-4 py-8 text-center text-muted-foreground" colSpan={columns.length}>
-                  Nessun elemento presente
-                </td>
+                {columns.map((column) => (
+                  <th key={column} className="px-4 py-3 text-[11px] font-semibold uppercase tracking-wider">
+                    {column}
+                  </th>
+                ))}
               </tr>
-            )}
-            {rows.map((row, index) => (
-              <tr key={index} className="border-t border-border">
-                {row.map((cell, cellIndex) => <td key={cellIndex} className="px-4 py-3">{cell}</td>)}
-              </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {rows.length === 0 && (
+                <tr>
+                  <td className="px-4 py-8 text-center text-muted-foreground" colSpan={columns.length}>
+                    Nessun elemento presente
+                  </td>
+                </tr>
+              )}
+              {rows.map((row, index) => (
+                <tr key={index} className="border-t border-border transition-colors hover:bg-muted/30">
+                  {row.map((cell, cellIndex) => (
+                    <td key={cellIndex} className="px-4 py-3 tabular-nums">
+                      {cell}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
       </Card>
     </>

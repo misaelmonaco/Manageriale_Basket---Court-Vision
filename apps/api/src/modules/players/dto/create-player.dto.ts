@@ -1,5 +1,5 @@
 import { Type } from "class-transformer";
-import { IsDate, IsEmail, IsInt, IsOptional, IsString, IsUUID, Min, MinLength } from "class-validator";
+import { IsDate, IsInt, IsOptional, IsString, IsUUID, Matches, Min, MinLength, ValidateIf } from "class-validator";
 
 export class CreatePlayerDto {
   @IsOptional()
@@ -10,21 +10,19 @@ export class CreatePlayerDto {
   @IsUUID()
   userId?: string;
 
-  @IsOptional()
+  @ValidateIf((dto: CreatePlayerDto) => !dto.userId)
   @IsString()
+  @Matches(/^[a-zA-Z0-9._-]{3,40}$/)
   username?: string;
 
-  @IsOptional()
-  @IsEmail()
-  email?: string;
-
-  @IsOptional()
+  @ValidateIf((dto: CreatePlayerDto) => !dto.userId)
   @IsString()
   @MinLength(8)
   password?: string;
 
-  @IsOptional()
+  @ValidateIf((dto: CreatePlayerDto) => !dto.userId)
   @IsString()
+  @MinLength(1)
   firstName?: string;
 
   @IsOptional()

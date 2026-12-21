@@ -32,9 +32,11 @@ type PlayerDetail = {
     username: string | null;
     firstName: string;
     lastName: string;
-    email: string;
+    email: string | null;
     birthDate: string | null;
     isActive: boolean;
+    mustCompleteOnboarding?: boolean;
+    emailVerifiedAt?: string | null;
   } | null;
   organization: { name: string; slug: string } | null;
   team: { id: string; name: string; category: string; season: string } | null;
@@ -104,7 +106,11 @@ export default function PlayerDetailPage() {
             <dl className="grid gap-3 text-sm">
               <div>
                 <dt className="text-muted-foreground">Email</dt>
-                <dd className="font-medium">{player.user?.email ?? "-"}</dd>
+                <dd className="font-medium">
+                  {player.user
+                    ? (player.user.email ?? "Da inserire al primo accesso")
+                    : "-"}
+                </dd>
               </div>
               <div>
                 <dt className="text-muted-foreground">Username</dt>

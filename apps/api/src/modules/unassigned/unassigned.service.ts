@@ -11,7 +11,7 @@ import { AssignableProfileType } from "./dto/profile-type.dto";
 import { UnassignedRepository } from "./unassigned.repository";
 
 type AssignmentAccount = {
-  email: string;
+  email: string | null;
   firstName: string | null;
   lastName: string | null;
 };
@@ -19,7 +19,7 @@ type AssignmentAccount = {
 type AssignmentResult = {
   organization?: { name: string } | null;
   user?: AssignmentAccount | null;
-  email?: string;
+  email?: string | null;
   firstName?: string | null;
   lastName?: string | null;
   team?: { name: string } | null;

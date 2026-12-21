@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ConflictException,
   ForbiddenException,
   Injectable,
@@ -20,13 +21,19 @@ import {
   passwordResetTemplate,
   verifyEmailTemplate,
 } from "../mail/mail.templates";
+import { CompleteOnboardingDto } from "./dto/complete-onboarding.dto";
 import { RegisterDto } from "./dto/register.dto";
 
 type JwtPayload = {
   sub: string;
   organizationId: string | null;
-  email: string;
+  email: string | null;
   role: Role;
+};
+
+type OnboardingJwtPayload = {
+  sub: string;
+  purpose: "onboarding";
 };
 
 @Injectable()
@@ -44,25 +51,25 @@ export class AuthService {
   async register(dto: RegisterDto) {
     this.assertEmailVerificationReady();
 
-    if (dto.role === Role.SUPER_ADMIN) {
+    if (dto.role !== Role.DIRECTOR) {
       throw new ForbiddenException(
-        "SUPER_ADMIN registration is not available from the public registration form.",
+        "Solo i dirigenti possono registrarsi autonomamente. Giocatori e allenatori vengono creati dalla propria società.",
       );
     }
 
-    if (dto.role === Role.PARENT) {
-      throw new ForbiddenException(
-        "Parent registration is not available from the public registration form.",
-      );
-    }
-
-    const username = dto.username.trim();
+    const email = dto.email.trim().toLowerCase();
+    const username = dto.username.trim().toLowerCase();
     const existing = await this.prisma.user.findFirst({
-      where: { OR: [{ email: dto.email }, { username }] },
+      where: {
+        OR: [
+          { email: { equals: email, mode: "insensitive" } },
+          { username: { equals: username, mode: "insensitive" } },
+        ],
+      },
     });
-    if (existing?.email === dto.email)
+    if (existing?.email?.toLowerCase() === email)
       throw new ConflictException("A user with this email already exists.");
-    if (existing?.username === username)
+    if (existing?.username?.toLowerCase() === username)
       throw new ConflictException("A user with this username already exists.");
 
     const passwordHash = await this.hashSecret(dto.password);
@@ -73,61 +80,6 @@ export class AuthService {
       lastName: dto.lastName?.trim() ?? "",
     };
 
-    if (dto.role === Role.PLAYER || dto.role === Role.COACH) {
-      const requestedSlug = dto.organizationSlug?.trim();
-      const organization = requestedSlug
-        ? await this.prisma.organization.findUnique({
-            where: { slug: requestedSlug },
-          })
-        : null;
-      const assignmentStatus = organization
-        ? ProfileAssignmentStatus.ASSIGNED
-        : ProfileAssignmentStatus.UNASSIGNED;
-
-      const user = await this.prisma.$transaction(async (tx) => {
-        const createdUser = await tx.user.create({
-          data: {
-            organizationId: organization?.id,
-            email: dto.email,
-            passwordHash,
-            ...userProfile,
-            role: dto.role,
-          },
-        });
-
-        if (dto.role === Role.PLAYER) {
-          await tx.player.create({
-            data: {
-              organizationId: organization?.id,
-              userId: createdUser.id,
-              birthDate: new Date(dto.birthDate),
-              jerseyNumber: dto.jerseyNumber,
-              assignmentStatus,
-            },
-          });
-        }
-
-        if (dto.role === Role.COACH) {
-          await tx.coach.create({
-            data: {
-              organizationId: organization?.id,
-              userId: createdUser.id,
-              licenseNumber: dto.licenseNumber,
-              assignmentStatus,
-            },
-          });
-        }
-
-        return createdUser;
-      });
-
-      return this.registrationResponse(user, {
-        assignedToOrganization: Boolean(organization),
-        assignmentStatus,
-        organizationSlug: organization?.slug ?? null,
-      });
-    }
-
     const requestedDirectorSlug = dto.organizationSlug?.trim();
     const existingDirectorOrganization = requestedDirectorSlug
       ? await this.prisma.organization.findUnique({
@@ -135,11 +87,11 @@ export class AuthService {
         })
       : null;
 
-    if (dto.role === Role.DIRECTOR && existingDirectorOrganization) {
+    if (existingDirectorOrganization) {
       const user = await this.prisma.user.create({
         data: {
           organizationId: existingDirectorOrganization.id,
-          email: dto.email,
+          email,
           passwordHash,
           ...userProfile,
           role: Role.DIRECTOR,
@@ -167,36 +119,15 @@ export class AuthService {
         },
       });
 
-      const createdUser = await tx.user.create({
+      return tx.user.create({
         data: {
           organizationId: organization.id,
-          email: dto.email,
+          email,
           passwordHash,
           ...userProfile,
-          role: dto.role,
+          role: Role.DIRECTOR,
         },
       });
-
-      if (dto.role === Role.PLAYER) {
-        await tx.player.create({
-          data: {
-            organizationId: organization.id,
-            userId: createdUser.id,
-            birthDate: new Date(dto.birthDate),
-          },
-        });
-      }
-
-      if (dto.role === Role.COACH) {
-        await tx.coach.create({
-          data: {
-            organizationId: organization.id,
-            userId: createdUser.id,
-          },
-        });
-      }
-
-      return createdUser;
     });
 
     return this.registrationResponse(user, {
@@ -206,13 +137,53 @@ export class AuthService {
     });
   }
 
-  async login(email: string, password: string) {
-    const user = await this.prisma.user.findUnique({ where: { email } });
+  async login(identifierOrEmail: string, password: string) {
+    const raw = identifierOrEmail.trim();
+    if (!raw) {
+      throw new BadRequestException("Inserisci email o username.");
+    }
+
+    const user = await this.prisma.user.findFirst({
+      where: {
+        OR: [
+          { email: { equals: raw, mode: "insensitive" } },
+          { username: { equals: raw, mode: "insensitive" } },
+        ],
+      },
+    });
     if (!user || !user.isActive)
       throw new UnauthorizedException("Invalid credentials.");
 
     const isValid = await bcrypt.compare(password, user.passwordHash);
     if (!isValid) throw new UnauthorizedException("Invalid credentials.");
+
+    if (user.mustCompleteOnboarding) {
+      const onboardingToken = await this.jwt.signAsync(
+        { sub: user.id, purpose: "onboarding" } satisfies OnboardingJwtPayload,
+        {
+          secret: this.config.getOrThrow<string>("JWT_ACCESS_SECRET"),
+          expiresIn: "30m",
+        },
+      );
+      return {
+        requiresOnboarding: true as const,
+        onboardingToken,
+        user: {
+          id: user.id,
+          organizationId: user.organizationId,
+          username: user.username,
+          email: user.email,
+          role: user.role,
+          firstName: user.firstName,
+          lastName: user.lastName,
+        },
+      };
+    }
+
+    if (!user.email) {
+      throw new UnauthorizedException("Account setup incomplete.");
+    }
+
     if (!user.emailVerifiedAt) {
       // A recent verification email is still valid: resending on every login
       // attempt would let anyone flood the address with mail.
@@ -251,6 +222,108 @@ export class AuthService {
     });
 
     return this.issueSession(user);
+  }
+
+  async completeOnboarding(dto: CompleteOnboardingDto) {
+    this.assertEmailVerificationReady();
+
+    let payload: OnboardingJwtPayload;
+    try {
+      payload = await this.jwt.verifyAsync<OnboardingJwtPayload>(
+        dto.onboardingToken,
+        {
+          secret: this.config.getOrThrow<string>("JWT_ACCESS_SECRET"),
+        },
+      );
+    } catch {
+      throw new UnauthorizedException(
+        "Sessione di primo accesso scaduta. Effettua nuovamente il login.",
+      );
+    }
+
+    if (payload.purpose !== "onboarding" || !payload.sub) {
+      throw new UnauthorizedException(
+        "Sessione di primo accesso scaduta. Effettua nuovamente il login.",
+      );
+    }
+
+    const user = await this.prisma.user.findUnique({
+      where: { id: payload.sub },
+    });
+    if (!user || !user.isActive) {
+      throw new UnauthorizedException("Invalid credentials.");
+    }
+    if (!user.mustCompleteOnboarding) {
+      throw new BadRequestException(
+        "Iscrizione già completata. Effettua il login.",
+      );
+    }
+
+    const username = dto.username.trim().toLowerCase();
+    const email = dto.email.trim().toLowerCase();
+
+    if (await bcrypt.compare(dto.password, user.passwordHash)) {
+      throw new BadRequestException(
+        "La nuova password deve essere diversa da quella temporanea.",
+      );
+    }
+
+    const conflict = await this.prisma.user.findFirst({
+      where: {
+        id: { not: user.id },
+        OR: [
+          { email: { equals: email, mode: "insensitive" } },
+          { username: { equals: username, mode: "insensitive" } },
+        ],
+      },
+    });
+    if (conflict?.email?.toLowerCase() === email) {
+      throw new ConflictException(
+        "Esiste già un account registrato con questa email.",
+      );
+    }
+    if (conflict?.username?.toLowerCase() === username) {
+      throw new ConflictException("Questo username è già in uso.");
+    }
+
+    const passwordHash = await this.hashSecret(dto.password);
+    const updatedUser = await this.prisma.$transaction(async (tx) => {
+      const updated = await tx.user.update({
+        where: { id: user.id },
+        data: {
+          username,
+          email,
+          passwordHash,
+          emailVerifiedAt: null,
+          mustCompleteOnboarding: false,
+        },
+      });
+      await tx.refreshToken.updateMany({
+        where: { userId: user.id, revokedAt: null },
+        data: { revokedAt: new Date() },
+      });
+      return updated;
+    });
+
+    const emailVerification = await this.sendVerificationEmail(updatedUser);
+    if (!emailVerification.sent && !this.strictEmailVerification()) {
+      this.logger.warn(
+        `Auto-verifying user ${updatedUser.id} after onboarding: the verification email could not be sent and EMAIL_VERIFICATION_REQUIRED is not enabled.`,
+      );
+      await this.prisma.user.update({
+        where: { id: updatedUser.id },
+        data: { emailVerifiedAt: new Date() },
+      });
+    }
+
+    return {
+      success: true,
+      requiresEmailVerification:
+        emailVerification.sent || this.strictEmailVerification(),
+      emailVerificationSent: emailVerification.sent,
+      email,
+      username,
+    };
   }
 
   async refresh(refreshToken: string) {
@@ -324,11 +397,21 @@ export class AuthService {
     return { success: true };
   }
 
-  async resendVerification(email: string) {
-    const user = await this.prisma.user.findUnique({ where: { email } });
+  async resendVerification(identifierOrEmail: string) {
+    const raw = identifierOrEmail.trim();
+    if (!raw) return { success: true };
+
+    const user = await this.prisma.user.findFirst({
+      where: {
+        OR: [
+          { email: { equals: raw, mode: "insensitive" } },
+          { username: { equals: raw, mode: "insensitive" } },
+        ],
+      },
+    });
     // Always answer with a success envelope so the endpoint cannot be used to
     // enumerate registered email addresses.
-    if (!user || user.emailVerifiedAt) return { success: true };
+    if (!user || !user.email || user.emailVerifiedAt) return { success: true };
     if (await this.isWithinResendCooldown(user.id)) return { success: true };
     await this.sendVerificationEmail(user);
     return { success: true };
@@ -339,8 +422,11 @@ export class AuthService {
    * already-verified addresses would turn this into an account oracle.
    */
   async requestPasswordReset(email: string) {
-    const user = await this.prisma.user.findUnique({ where: { email } });
-    if (!user || !user.isActive) return { success: true };
+    const normalized = email.trim().toLowerCase();
+    const user = await this.prisma.user.findFirst({
+      where: { email: { equals: normalized, mode: "insensitive" } },
+    });
+    if (!user || !user.isActive || !user.email) return { success: true };
 
     const recent = await this.prisma.passwordResetToken.count({
       where: { userId: user.id, createdAt: { gt: this.verificationCooldownDate() } },
@@ -423,8 +509,15 @@ export class AuthService {
     return Number(this.config.get("PASSWORD_RESET_EXPIRY_MINUTES") ?? 60);
   }
 
-  private displayName(user: Pick<User, "firstName" | "lastName" | "email">) {
-    return [user.firstName, user.lastName].filter(Boolean).join(" ") || user.email;
+  private displayName(
+    user: Pick<User, "firstName" | "lastName" | "email" | "username">,
+  ) {
+    return (
+      [user.firstName, user.lastName].filter(Boolean).join(" ") ||
+      user.email ||
+      user.username ||
+      "Utente"
+    );
   }
 
   private frontendLink(path: string) {
@@ -450,6 +543,8 @@ export class AuthService {
         firstName: true,
         lastName: true,
         role: true,
+        mustCompleteOnboarding: true,
+        emailVerifiedAt: true,
         organization: {
           select: {
             name: true,
@@ -563,11 +658,13 @@ export class AuthService {
     });
 
     return {
+      requiresOnboarding: false as const,
       accessToken,
       refreshToken,
       user: {
         id: user.id,
         organizationId: user.organizationId,
+        username: user.username,
         email: user.email,
         role: user.role,
         firstName: user.firstName,
@@ -607,6 +704,9 @@ export class AuthService {
   }
 
   private async sendVerificationEmail(user: User) {
+    if (!user.email) {
+      throw new BadRequestException("User has no email address.");
+    }
     const selector = randomBytes(16).toString("hex");
     const secret = randomBytes(32).toString("hex");
     const token = `${selector}.${secret}`;

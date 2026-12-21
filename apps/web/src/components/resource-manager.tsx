@@ -59,6 +59,7 @@ type ResourceManagerProps<TItem extends { id: string }> = {
   ) => Record<string, unknown>;
   mapRow: (item: TItem, actions: React.ReactNode) => React.ReactNode[];
   buildPayload?: (values: Record<string, string>) => Record<string, unknown>;
+  onCreated?: (created: TItem, submittedValues: Record<string, string>) => void;
   updatePath?: (item: TItem) => string;
   createAllowedRoles?: string[];
   editAllowedRoles?: string[];
@@ -96,6 +97,7 @@ export function ResourceManager<TItem extends { id: string }>({
   buildEditPayload,
   mapRow,
   buildPayload = defaultPayload,
+  onCreated,
   updatePath,
   createAllowedRoles,
   editAllowedRoles,
@@ -220,7 +222,11 @@ export function ResourceManager<TItem extends { id: string }>({
         await updateResource(path, payload);
         notify("Modifiche salvate con successo.", "success");
       } else {
-        await createResource(endpoint, buildPayload(values));
+        const created = await createResource<Record<string, unknown>, TItem>(
+          endpoint,
+          buildPayload(values),
+        );
+        onCreated?.(created, values);
         notify("Elemento creato con successo.", "success");
       }
       closeForm();

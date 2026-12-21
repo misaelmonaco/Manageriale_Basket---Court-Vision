@@ -28,7 +28,7 @@ export class PlayersController {
   }
 
   @Post()
-  @Roles(Role.SUPER_ADMIN, Role.DIRECTOR, Role.COACH)
+  @Roles(Role.SUPER_ADMIN, Role.DIRECTOR)
   create(@CurrentUser() user: RequestUser, @Body() dto: CreatePlayerDto) {
     return this.service.create(user, dto);
   }
@@ -40,7 +40,7 @@ export class PlayersController {
   }
 
   @Delete(":id")
-  @Roles(Role.SUPER_ADMIN, Role.DIRECTOR, Role.COACH)
+  @Roles(Role.SUPER_ADMIN, Role.DIRECTOR)
   remove(@CurrentUser() user: RequestUser, @Param("id") id: string) {
     return this.service.remove(user, id);
   }

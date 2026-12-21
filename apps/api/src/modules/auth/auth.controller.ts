@@ -25,6 +25,7 @@ import { Roles } from "../../shared/rbac/roles.decorator";
 import { RateLimit } from "../../shared/throttling/rate-limit.decorator";
 import { AuthService } from "./auth.service";
 import { AuthResponseDto, RegisterResponseDto } from "./dto/auth-response.dto";
+import { CompleteOnboardingDto } from "./dto/complete-onboarding.dto";
 import { LoginDto } from "./dto/login.dto";
 import { RefreshTokenDto } from "./dto/refresh-token.dto";
 import { RegisterDto } from "./dto/register.dto";
@@ -43,7 +44,7 @@ export class AuthController {
   @RateLimit({ limit: 5, windowSeconds: 3600 })
   @Post("register")
   @ApiOperation({
-    summary: "Register a new director, player or coach",
+    summary: "Register a new club director",
   })
   @ApiCreatedResponse({ type: RegisterResponseDto })
   register(@Body() dto: RegisterDto) {
@@ -54,11 +55,22 @@ export class AuthController {
   @RateLimit({ limit: 10, windowSeconds: 300, perEmail: true })
   @Post("login")
   @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: "Authenticate with email and password" })
+  @ApiOperation({ summary: "Authenticate with email or username and password" })
   @ApiOkResponse({ type: AuthResponseDto })
   @ApiUnauthorizedResponse({ description: "Invalid credentials" })
   login(@Body() dto: LoginDto) {
-    return this.authService.login(dto.email, dto.password);
+    return this.authService.login(dto.identifier ?? dto.email ?? "", dto.password);
+  }
+
+  @Public()
+  @RateLimit({ limit: 10, windowSeconds: 900 })
+  @Post("complete-onboarding")
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: "Complete first-access registration with username, new password, and email",
+  })
+  completeOnboarding(@Body() dto: CompleteOnboardingDto) {
+    return this.authService.completeOnboarding(dto);
   }
 
   @Public()
@@ -75,7 +87,7 @@ export class AuthController {
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: "Resend the email verification link" })
   resendVerification(@Body() dto: ResendVerificationDto) {
-    return this.authService.resendVerification(dto.email);
+    return this.authService.resendVerification(dto.identifier ?? dto.email ?? "");
   }
 
   @Public()

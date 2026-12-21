@@ -24,8 +24,8 @@ type OrganizationBranding = {
 };
 
 const defaultTheme = {
-  primary: "9 82% 56%",
-  accent: "214 20% 87%",
+  primary: "7 73% 45%",
+  accent: "218 16% 90%",
 };
 
 function roleLabel(role: Role) {
@@ -169,15 +169,37 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }
 
   return (
-    <div className="min-h-screen lg:grid lg:grid-cols-[260px_1fr]">
-      {open && <button type="button" className="fixed inset-0 z-30 bg-foreground/35 lg:hidden" aria-label="Chiudi navigazione" onClick={() => setOpen(false)} />}
-      <aside className={cn("fixed inset-y-0 left-0 z-40 w-[min(18rem,82vw)] border-r border-border bg-card p-4 transition lg:static lg:block lg:w-auto", open ? "translate-x-0" : "-translate-x-full lg:translate-x-0")}>
-        {logoUrl && (
-          <div className="mb-8">
-            <img src={logoUrl} alt={organizationName || "Logo società"} className="max-h-14 max-w-[180px] object-contain" />
-          </div>
+    <div className="min-h-screen bg-background lg:grid lg:grid-cols-[260px_1fr]">
+      {open && (
+        <button
+          type="button"
+          className="fixed inset-0 z-30 bg-[#0B1120]/50 lg:hidden"
+          aria-label="Chiudi navigazione"
+          onClick={() => setOpen(false)}
+        />
+      )}
+      <aside
+        className={cn(
+          "fixed inset-y-0 left-0 z-40 flex w-[min(18rem,82vw)] flex-col border-r border-white/[0.08] bg-[#0B1120] p-4 text-white transition lg:static lg:w-auto",
+          open ? "translate-x-0" : "-translate-x-full lg:translate-x-0",
         )}
-        <nav className="space-y-1">
+      >
+        <div className="mb-6 flex items-center gap-3 border-b border-white/[0.08] pb-4">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-white p-1.5">
+            <img
+              src={logoUrl || "/logo/logo_court_vision.svg"}
+              alt={organizationName || "Court Vision"}
+              className="h-7 w-7 object-contain"
+            />
+          </div>
+          <div className="min-w-0">
+            <p className="truncate text-sm font-semibold leading-tight text-white">
+              {organizationName || "Court Vision"}
+            </p>
+            <p className="truncate text-[11px] text-slate-400">Gestionale</p>
+          </div>
+        </div>
+        <nav className="space-y-0.5 overflow-y-auto">
           {items.map((item) => {
             const Icon = item.icon;
             const active = pathname === item.href;
@@ -185,48 +207,59 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <Link
                 key={item.href}
                 href={item.href}
-                className={cn("flex h-10 items-center gap-3 rounded-md px-3 text-sm font-medium", active ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted hover:text-foreground")}
+                className={cn(
+                  "relative flex h-10 items-center gap-3 rounded-[8px] px-3 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-[#1D4ED8]/40",
+                  active
+                    ? "bg-white/[0.10] text-white"
+                    : "text-slate-300/80 hover:bg-white/[0.06] hover:text-white",
+                )}
                 onClick={() => setOpen(false)}
               >
-                <Icon className="h-4 w-4" />
-                {item.label}
+                {active && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute bottom-1.5 left-0 top-1.5 w-[3px] rounded-r bg-primary"
+                  />
+                )}
+                <Icon className="h-4 w-4 shrink-0" />
+                <span className="truncate">{item.label}</span>
               </Link>
             );
           })}
         </nav>
       </aside>
-      <div className="min-w-0">
-        <header className="sticky top-0 z-30 flex min-h-16 items-center gap-3 border-b border-primary bg-primary px-3 py-2 text-primary-foreground sm:px-4 lg:px-8" style={{ borderTop: "3px solid hsl(var(--accent))" }}>
-          <Button variant="ghost" size="icon" className="lg:hidden" onClick={() => setOpen(true)} aria-label="Apri navigazione">
+      <div className="flex min-w-0 flex-col bg-background">
+        <header className="sticky top-0 z-30 flex h-16 items-center gap-3 border-b border-border bg-card px-4 text-foreground lg:px-8">
+          <Button
+            variant="ghost"
+            size="icon"
+            className="text-foreground hover:bg-muted lg:hidden"
+            onClick={() => setOpen(true)}
+            aria-label="Apri navigazione"
+          >
             <Menu className="h-5 w-5" />
           </Button>
           <div className="min-w-0 flex-1">
-            <p className="hidden text-xs uppercase text-primary-foreground/75 sm:block">Connesso come</p>
-            <p className="truncate text-sm font-medium">{userLabel}</p>
-            <p className="text-xs text-primary-foreground/75">{roleLabel(role)}</p>
+            <div className="flex flex-wrap items-center gap-2">
+              <p className="truncate text-sm font-semibold text-foreground">{userLabel}</p>
+              <span className="inline-flex items-center rounded-md border border-border bg-muted/50 px-2 py-0.5 text-xs font-medium text-muted-foreground">
+                {roleLabel(role)}
+              </span>
+            </div>
           </div>
-          <div className="flex shrink-0 items-center gap-2 sm:gap-3">
+          <div className="flex shrink-0 items-center gap-2">
             <button
               type="button"
-              className="flex h-9 items-center gap-1 rounded-full border border-primary-foreground/25 bg-primary-foreground/10 px-2 text-primary-foreground transition hover:bg-primary-foreground/15 sm:gap-2"
+              className="inline-flex h-11 w-11 items-center justify-center rounded-[8px] border border-border bg-card text-foreground transition hover:bg-muted focus-visible:border-[#1D4ED8] focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-[#1D4ED8]/25"
               onClick={toggleTheme}
               aria-label={theme === "dark" ? "Passa al tema chiaro" : "Passa al tema scuro"}
             >
-              <Sun className="h-4 w-4" />
-              <span className="relative hidden h-5 w-10 rounded-full bg-muted sm:block">
-                <span
-                  className={cn(
-                    "absolute top-0.5 h-4 w-4 rounded-full bg-primary-foreground transition",
-                    theme === "dark" ? "left-5" : "left-0.5"
-                  )}
-                />
-              </span>
-              <Moon className="h-4 w-4" />
+              {theme === "dark" ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
             </button>
             <Button
               variant="outline"
               size="sm"
-              className="border-primary-foreground/30 bg-primary-foreground/10 px-2 text-primary-foreground hover:bg-primary-foreground/15 sm:px-3"
+              className="h-10 rounded-[8px] px-3"
               onClick={handleLogout}
               disabled={loggingOut}
               aria-label="Esci"
@@ -236,7 +269,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </Button>
           </div>
         </header>
-        <main className="p-3 sm:p-4 lg:p-8">{children}</main>
+        <main className="flex-1 bg-background p-4 sm:p-6 lg:p-8">{children}</main>
       </div>
     </div>
   );

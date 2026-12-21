@@ -1,4 +1,4 @@
-import { IsEmail, IsOptional, IsString, IsUUID, MinLength } from "class-validator";
+import { IsOptional, IsString, IsUUID, Matches, MinLength, ValidateIf } from "class-validator";
 
 export class CreateCoachDto {
   @IsOptional()
@@ -9,21 +9,19 @@ export class CreateCoachDto {
   @IsUUID()
   userId?: string;
 
-  @IsOptional()
+  @ValidateIf((dto: CreateCoachDto) => !dto.userId)
   @IsString()
+  @Matches(/^[a-zA-Z0-9._-]{3,40}$/)
   username?: string;
 
-  @IsOptional()
-  @IsEmail()
-  email?: string;
-
-  @IsOptional()
+  @ValidateIf((dto: CreateCoachDto) => !dto.userId)
   @IsString()
   @MinLength(8)
   password?: string;
 
-  @IsOptional()
+  @ValidateIf((dto: CreateCoachDto) => !dto.userId)
   @IsString()
+  @MinLength(1)
   firstName?: string;
 
   @IsOptional()

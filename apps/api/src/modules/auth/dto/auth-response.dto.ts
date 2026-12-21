@@ -8,8 +8,11 @@ export class AuthUserDto {
   @ApiProperty({ nullable: true })
   organizationId!: string | null;
 
-  @ApiProperty()
-  email!: string;
+  @ApiProperty({ required: false, nullable: true })
+  username?: string | null;
+
+  @ApiProperty({ nullable: true })
+  email!: string | null;
 
   @ApiProperty({ enum: Role })
   role!: Role;
@@ -22,6 +25,9 @@ export class AuthUserDto {
 }
 
 export class AuthResponseDto {
+  @ApiProperty({ required: false })
+  requiresOnboarding?: false;
+
   @ApiProperty()
   accessToken!: string;
 

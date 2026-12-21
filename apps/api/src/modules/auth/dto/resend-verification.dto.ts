@@ -1,6 +1,11 @@
-import { IsEmail } from "class-validator";
+import { IsOptional, IsString } from "class-validator";
 
 export class ResendVerificationDto {
-  @IsEmail()
-  email!: string;
+  @IsOptional()
+  @IsString()
+  identifier?: string;
+
+  @IsOptional()
+  @IsString()
+  email?: string;
 }

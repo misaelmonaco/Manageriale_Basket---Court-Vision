@@ -235,6 +235,21 @@ const users = [
     role: "PLAYER",
     isActive: true,
     emailVerifiedAt: daysFromNow(-10),
+    mustCompleteOnboarding: false,
+  },
+  {
+    id: "u-player-pending",
+    organizationId: ORG_VIRTUS,
+    username: "nuovo.atleta",
+    email: null,
+    password: "TempPass123!",
+    firstName: "Samuele",
+    lastName: "Verdi",
+    birthDate: "2008-06-14T00:00:00.000Z",
+    role: "PLAYER",
+    isActive: true,
+    emailVerifiedAt: null,
+    mustCompleteOnboarding: true,
   },
 ];
 
@@ -683,6 +698,20 @@ const documents = [
 // token -> userId
 const accessTokens = new Map();
 const refreshTokens = new Map();
+const onboardingTokens = new Map();
+const emailVerificationTokens = new Map();
+
+players.push({
+  id: "player-pending",
+  organizationId: ORG_VIRTUS,
+  userId: "u-player-pending",
+  teamId: "team-u17",
+  assignmentStatus: "ASSIGNED",
+  birthDate: "2008-06-14T00:00:00.000Z",
+  jerseyNumber: 24,
+  medicalExpiresAt: null,
+  parentIds: [],
+});
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -755,6 +784,8 @@ function safeUser(u) {
     birthDate: u.birthDate,
     role: u.role,
     isActive: u.isActive,
+    emailVerifiedAt: u.emailVerifiedAt ?? null,
+    mustCompleteOnboarding: Boolean(u.mustCompleteOnboarding),
   };
 }
 
@@ -792,6 +823,8 @@ function serializePlayer(p, includePayments = false) {
           email: u.email,
           birthDate: u.birthDate,
           isActive: u.isActive,
+          emailVerifiedAt: u.emailVerifiedAt ?? null,
+          mustCompleteOnboarding: Boolean(u.mustCompleteOnboarding),
         }
       : null,
     organization: org ? { id: org.id, name: org.name, slug: org.slug } : null,
@@ -827,7 +860,15 @@ function serializeCoach(c) {
     licenseNumber: c.licenseNumber,
     assignmentStatus: c.assignmentStatus,
     user: u
-      ? { id: u.id, firstName: u.firstName, lastName: u.lastName, email: u.email }
+      ? {
+          id: u.id,
+          username: u.username,
+          firstName: u.firstName,
+          lastName: u.lastName,
+          email: u.email,
+          emailVerifiedAt: u.emailVerifiedAt ?? null,
+          mustCompleteOnboarding: Boolean(u.mustCompleteOnboarding),
+        }
       : null,
     teams: c.teamIds
       .map((tid) => findTeam(tid))
@@ -893,11 +934,13 @@ function issueSession(user) {
   accessTokens.set(acc, user.id);
   refreshTokens.set(ref, user.id);
   return {
+    requiresOnboarding: false,
     accessToken: acc,
     refreshToken: ref,
     user: {
       id: user.id,
       organizationId: user.organizationId,
+      username: user.username ?? null,
       email: user.email,
       role: user.role,
       firstName: user.firstName,
@@ -983,11 +1026,138 @@ const server = http.createServer(async (req, res) => {
   // Auth (public)
   if (path === "/auth/login" && method === "POST") {
     const body = await readBody(req);
+    const identifier = String(body.identifier ?? body.email ?? "").trim().toLowerCase();
+    const password = String(body.password ?? "");
+    if (!identifier) {
+      return sendJson(res, 400, { message: "Inserisci email o username." }, origin);
+    }
+    const user = users.find(
+      (u) =>
+        (u.email && u.email.toLowerCase() === identifier) ||
+        (u.username && u.username.toLowerCase() === identifier),
+    );
+    if (!user || !user.isActive || user.password !== password) {
+      return sendJson(res, 401, { message: "Credenziali non valide." }, origin);
+    }
+    if (user.mustCompleteOnboarding) {
+      const onboardingToken = `demo_onb_${randomUUID()}`;
+      onboardingTokens.set(onboardingToken, user.id);
+      return sendJson(
+        res,
+        200,
+        {
+          requiresOnboarding: true,
+          onboardingToken,
+          user: {
+            id: user.id,
+            organizationId: user.organizationId,
+            username: user.username ?? null,
+            email: user.email ?? null,
+            role: user.role,
+            firstName: user.firstName,
+            lastName: user.lastName,
+          },
+        },
+        origin,
+      );
+    }
+    if (!user.emailVerifiedAt) {
+      return sendJson(
+        res,
+        401,
+        { message: "Email not verified. Controlla la tua casella o conferma il link." },
+        origin,
+      );
+    }
+    return sendJson(res, 200, issueSession(user), origin);
+  }
+
+  if (path === "/auth/complete-onboarding" && method === "POST") {
+    const body = await readBody(req);
+    const token = String(body.onboardingToken ?? "");
+    const userId = onboardingTokens.get(token);
+    if (!userId) {
+      return sendJson(
+        res,
+        401,
+        { message: "Sessione di primo accesso scaduta. Effettua nuovamente il login." },
+        origin,
+      );
+    }
+    const user = findUser(userId);
+    if (!user || !user.isActive) {
+      return sendJson(res, 401, { message: "Credenziali non valide." }, origin);
+    }
+    if (!user.mustCompleteOnboarding) {
+      return sendJson(
+        res,
+        400,
+        { message: "Iscrizione già completata. Effettua il login." },
+        origin,
+      );
+    }
+
+    const username = String(body.username ?? "").trim().toLowerCase();
     const email = String(body.email ?? "").trim().toLowerCase();
     const password = String(body.password ?? "");
-    const user = users.find((u) => u.email.toLowerCase() === email && u.password === password);
-    if (!user) return sendJson(res, 401, { message: "Credenziali non valide." }, origin);
-    return sendJson(res, 200, issueSession(user), origin);
+    if (!/^[a-zA-Z0-9._-]{3,40}$/.test(username)) {
+      return sendJson(res, 400, { message: "Username non valido." }, origin);
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      return sendJson(res, 400, { message: "Email non valida." }, origin);
+    }
+    if (password.length < 8) {
+      return sendJson(res, 400, { message: "La password deve contenere almeno 8 caratteri." }, origin);
+    }
+    if (password === user.password) {
+      return sendJson(
+        res,
+        400,
+        { message: "La nuova password deve essere diversa da quella temporanea." },
+        origin,
+      );
+    }
+    const conflict = users.find(
+      (u) =>
+        u.id !== user.id &&
+        ((u.email && u.email.toLowerCase() === email) ||
+          (u.username && u.username.toLowerCase() === username)),
+    );
+    if (conflict?.email && conflict.email.toLowerCase() === email) {
+      return sendJson(
+        res,
+        409,
+        { message: "Esiste già un account registrato con questa email." },
+        origin,
+      );
+    }
+    if (conflict?.username && conflict.username.toLowerCase() === username) {
+      return sendJson(res, 409, { message: "Questo username è già in uso." }, origin);
+    }
+
+    user.username = username;
+    user.email = email;
+    user.password = password;
+    user.mustCompleteOnboarding = false;
+    user.emailVerifiedAt = null;
+    onboardingTokens.delete(token);
+
+    const demoVerifyToken = `demo_verify_${randomUUID()}`;
+    emailVerificationTokens.set(demoVerifyToken, user.id);
+
+    return sendJson(
+      res,
+      200,
+      {
+        success: true,
+        requiresEmailVerification: true,
+        emailVerificationSent: true,
+        email,
+        username,
+        demoVerifyToken,
+      },
+      origin,
+    );
   }
 
   if (path === "/auth/refresh" && method === "POST") {
@@ -1017,24 +1187,46 @@ const server = http.createServer(async (req, res) => {
     return sendJson(res, 200, { success: true }, origin);
   }
   if (path === "/auth/verify-email" && method === "GET") {
+    const token = String(url.searchParams.get("token") ?? "");
+    const userId = emailVerificationTokens.get(token);
+    if (!userId) {
+      return sendJson(res, 403, { message: "Verification link is invalid or expired." }, origin);
+    }
+    const target = findUser(userId);
+    if (!target) {
+      return sendJson(res, 403, { message: "Verification link is invalid or expired." }, origin);
+    }
+    target.emailVerifiedAt = target.emailVerifiedAt ?? new Date().toISOString();
+    emailVerificationTokens.delete(token);
     return sendJson(res, 200, { success: true }, origin);
   }
   if (path === "/auth/register" && method === "POST") {
     const body = await readBody(req);
-    const role = body.role === "COACH" || body.role === "PLAYER" ? body.role : "DIRECTOR";
+    if (body.role !== "DIRECTOR") {
+      return sendJson(
+        res,
+        403,
+        {
+          message:
+            "Solo i dirigenti possono registrarsi autonomamente. Giocatori e allenatori vengono creati dalla propria società.",
+        },
+        origin,
+      );
+    }
     const id = `u-${randomUUID()}`;
     const newUser = {
       id,
       organizationId: ORG_VIRTUS,
-      username: body.username || `user.${id.slice(0, 6)}`,
-      email: String(body.email).toLowerCase(),
+      username: String(body.username || `user.${id.slice(0, 6)}`).trim().toLowerCase(),
+      email: String(body.email).trim().toLowerCase(),
       password: String(body.password),
       firstName: body.firstName || body.username || "Utente",
       lastName: body.lastName || "",
       birthDate: body.birthDate || "2000-01-01T00:00:00.000Z",
-      role,
+      role: "DIRECTOR",
       isActive: true,
       emailVerifiedAt: new Date().toISOString(),
+      mustCompleteOnboarding: false,
     };
     users.push(newUser);
     return sendJson(
@@ -1355,21 +1547,39 @@ const server = http.createServer(async (req, res) => {
     );
   }
   if (path === "/players" && method === "POST") {
+    if (user.role !== "DIRECTOR" && user.role !== "SUPER_ADMIN") {
+      return sendJson(res, 403, { message: "Solo il dirigente può creare nuovi giocatori." }, origin);
+    }
     const body = await readBody(req);
     const orgId = resolveOrgId(user, req, body.organizationSlug);
+    const username = String(body.username ?? "").trim().toLowerCase();
+    const password = String(body.password ?? "");
+    const firstName = String(body.firstName ?? "").trim();
+    if (!username || password.length < 8 || !firstName) {
+      return sendJson(
+        res,
+        400,
+        { message: "Nome, username e password temporanea (min 8 caratteri) sono obbligatori." },
+        origin,
+      );
+    }
+    if (users.some((u) => u.username && u.username.toLowerCase() === username)) {
+      return sendJson(res, 409, { message: "Questo username è già in uso." }, origin);
+    }
     const uid = `u-${randomUUID()}`;
     users.push({
       id: uid,
       organizationId: orgId,
-      username: body.username || `player.${uid.slice(0, 6)}`,
-      email: String(body.email).toLowerCase(),
-      password: String(body.password ?? "DemoPlayer123!"),
-      firstName: body.firstName ?? "Atleta",
-      lastName: body.lastName ?? "",
+      username,
+      email: null,
+      password,
+      firstName,
+      lastName: String(body.lastName ?? "").trim(),
       birthDate: body.birthDate ?? "2008-01-01T00:00:00.000Z",
       role: "PLAYER",
       isActive: true,
-      emailVerifiedAt: new Date().toISOString(),
+      emailVerifiedAt: null,
+      mustCompleteOnboarding: true,
     });
     const player = {
       id: `player-${randomUUID()}`,
@@ -1427,21 +1637,39 @@ const server = http.createServer(async (req, res) => {
     );
   }
   if (path === "/coaches" && method === "POST") {
+    if (user.role !== "DIRECTOR" && user.role !== "SUPER_ADMIN") {
+      return sendJson(res, 403, { message: "Solo il dirigente può creare nuovi allenatori." }, origin);
+    }
     const body = await readBody(req);
     const orgId = resolveOrgId(user, req, body.organizationSlug);
+    const username = String(body.username ?? "").trim().toLowerCase();
+    const password = String(body.password ?? "");
+    const firstName = String(body.firstName ?? "").trim();
+    if (!username || password.length < 8 || !firstName) {
+      return sendJson(
+        res,
+        400,
+        { message: "Nome, username e password temporanea (min 8 caratteri) sono obbligatori." },
+        origin,
+      );
+    }
+    if (users.some((u) => u.username && u.username.toLowerCase() === username)) {
+      return sendJson(res, 409, { message: "Questo username è già in uso." }, origin);
+    }
     const uid = `u-${randomUUID()}`;
     users.push({
       id: uid,
       organizationId: orgId,
-      username: body.username || `coach.${uid.slice(0, 6)}`,
-      email: String(body.email).toLowerCase(),
-      password: String(body.password ?? "DemoCoach123!"),
-      firstName: body.firstName ?? "Coach",
-      lastName: body.lastName ?? "",
+      username,
+      email: null,
+      password,
+      firstName,
+      lastName: String(body.lastName ?? "").trim(),
       birthDate: "1990-01-01T00:00:00.000Z",
       role: "COACH",
       isActive: true,
-      emailVerifiedAt: new Date().toISOString(),
+      emailVerifiedAt: null,
+      mustCompleteOnboarding: true,
     });
     const coach = {
       id: `coach-${randomUUID()}`,
