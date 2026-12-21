@@ -43,7 +43,7 @@ export class AuthController {
   @RateLimit({ limit: 5, windowSeconds: 3600 })
   @Post("register")
   @ApiOperation({
-    summary: "Register the first SUPER_ADMIN or a new organization director",
+    summary: "Register a new director, player or coach",
   })
   @ApiCreatedResponse({ type: RegisterResponseDto })
   register(@Body() dto: RegisterDto) {

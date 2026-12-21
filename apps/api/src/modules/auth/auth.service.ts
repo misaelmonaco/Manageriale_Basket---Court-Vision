@@ -42,12 +42,11 @@ export class AuthService {
   ) {}
 
   async register(dto: RegisterDto) {
-    const usersCount = await this.prisma.user.count();
     this.assertEmailVerificationReady();
 
-    if (dto.role === Role.SUPER_ADMIN && usersCount > 0) {
+    if (dto.role === Role.SUPER_ADMIN) {
       throw new ForbiddenException(
-        "SUPER_ADMIN bootstrap registration is only allowed before the first user exists.",
+        "SUPER_ADMIN registration is not available from the public registration form.",
       );
     }
 
@@ -73,18 +72,6 @@ export class AuthService {
       firstName: dto.firstName?.trim() || username,
       lastName: dto.lastName?.trim() ?? "",
     };
-
-    if (dto.role === Role.SUPER_ADMIN) {
-      const user = await this.prisma.user.create({
-        data: {
-          email: dto.email,
-          passwordHash,
-          ...userProfile,
-          role: Role.SUPER_ADMIN,
-        },
-      });
-      return this.registrationResponse(user);
-    }
 
     if (dto.role === Role.PLAYER || dto.role === Role.COACH) {
       const requestedSlug = dto.organizationSlug?.trim();
@@ -376,6 +363,7 @@ export class AuthService {
     const resetUrl = this.frontendLink(`/reset-password?token=${selector}.${secret}`);
     const result = await this.mail.send({
       to: user.email,
+      idempotencyKey: `password-reset:${selector}`,
       ...passwordResetTemplate(this.displayName(user), resetUrl, expiryMinutes),
     });
 
@@ -634,6 +622,7 @@ export class AuthService {
     const verifyUrl = this.frontendLink(`/verify-email?token=${token}`);
     const sendResult = await this.mail.send({
       to: user.email,
+      idempotencyKey: `verify-email:${selector}`,
       ...verifyEmailTemplate(this.displayName(user), verifyUrl),
     });
 

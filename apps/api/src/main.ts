@@ -10,7 +10,7 @@ import { AllExceptionsFilter } from "./shared/filters/all-exceptions.filter";
 import { RequestLoggingInterceptor } from "./shared/logging/request-logging.interceptor";
 
 async function bootstrap() {
-  const app = await NestFactory.create<NestExpressApplication>(AppModule);
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, { rawBody: true });
   const config = app.get(ConfigService);
   const frontendUrl = config.get<string>("FRONTEND_URL");
   const allowedOrigins = new Set(

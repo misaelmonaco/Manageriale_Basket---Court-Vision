@@ -106,15 +106,19 @@ DELETE /api/v1/documents/:id
 
 ## Email
 
-`MailService` picks its transport from configuration: an HTTP provider when `RESEND_API_KEY` is set, SMTP otherwise, forced either way by `MAIL_PROVIDER`. HTTP is the default because most PaaS free tiers block outbound SMTP ports (Render blocks 25/465/587 on free instances), where nodemailer can only time out. Bodies live in `mail.templates.ts` so every message shares one layout.
+`MailService` picks its transport from configuration: an HTTP provider when `RESEND_API_KEY` is set, SMTP otherwise, forced either way by `MAIL_PROVIDER`. HTTP is the default because most PaaS free tiers block outbound SMTP ports (Render blocks 25/465/587 on free instances), where nodemailer can only time out. Bodies live in `mail.templates.ts` in a shared responsive HTML layout with preheader and category tags.
+
+Outgoing sends support `MAIL_REPLY_TO`, Resend `tags` (by message category), an `Idempotency-Key` header (deterministic for verification, password reset, and daily payment reminders), and bounded retries (`MAIL_MAX_ATTEMPTS`, default 3) with exponential backoff and `Retry-After` handling on transient HTTP 429/5xx or network/SMTP 4xx failures. Local SMTP dev sinks (`localhost`, `127.0.0.1`, `mailpit`, `mailhog`) work without credentials.
+
+Delivery events from Resend (sent, delivered, delayed, bounced, complained, failed) are received on `POST /api/v1/mail/webhooks/resend`, verified against `RESEND_WEBHOOK_SECRET` using Svix HMAC-SHA256 signatures over `req.rawBody` (`rawBody: true` in `main.ts`) with a 5-minute timestamp tolerance.
 
 Flows: email verification, password reset, organization/team assignment, and payment reminders. Delivery failures are logged and never roll back the operation that triggered them, and every failure carries the provider's own reason rather than a bare boolean.
 
-Two `SUPER_ADMIN` endpoints diagnose delivery without registering a throwaway account: `GET /health/mail` opens the SMTP connection (or validates the API key) and reports the raw error, and `POST /health/mail/test` sends a real message to a given address. An `ETIMEDOUT` on an SMTP port means the host blocks outbound SMTP, which configuration cannot fix.
+Two `SUPER_ADMIN` endpoints diagnose delivery without registering a throwaway account: `GET /health/mail` opens the SMTP connection (or validates the Resend API key, recognizing sending-only restricted keys) and reports the raw error, and `POST /health/mail/test` sends a real branded test message to a given address. An `ETIMEDOUT` on an SMTP port means the host blocks outbound SMTP, which configuration cannot fix.
 
-`isEmailVerificationRequired` is shared between the auth flow and `/health/ready`, so the reported state can never drift from the enforced one. When it is false and delivery fails, accounts are verified automatically to avoid locking users out — `/health/ready` reports this explicitly because it is easy to leave switched on while debugging.
+`isEmailVerificationRequired` is shared between the auth flow and `/health/ready`, so the reported state can never drift from the enforced one. When it is false and delivery fails, accounts are verified automatically to avoid locking users out — `/health/ready` reports this explicitly (alongside `mailWebhookConfigured`) because it is easy to leave switched on while debugging.
 
-Payment reminders run through `POST /payments/reminders/run`, authenticated with `CRON_SECRET` via the `x-cron-secret` header and driven by an external scheduler, so no in-process scheduler is needed. `Payment.remindedAt` stops a daily schedule from mailing the same families every day.
+Payment reminders run through `POST /payments/reminders/run`, authenticated with `CRON_SECRET` via the `x-cron-secret` header and driven by an external scheduler, so no in-process scheduler is needed. Recipients are deduplicated case-insensitively per payment, throttled by `PAYMENT_REMINDER_THROTTLE_MS` (default 600 ms), and stamped via `Payment.remindedAt` to stop a daily schedule from mailing the same families every day.
 
 ## Request Hardening
 
@@ -140,7 +144,6 @@ Payment reminders run through `POST /payments/reminders/run`, authenticated with
 
 ## Production Hardening To Add Next
 
-- Email delivery webhooks (bounces, complaints) once the provider is live
 - Audit logging for the update and delete endpoints
 - Row-level ownership filters for the remaining player/parent visible resources
 - File storage adapter for documents

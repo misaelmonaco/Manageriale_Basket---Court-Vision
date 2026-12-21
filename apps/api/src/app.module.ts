@@ -6,6 +6,7 @@ import { CoachesModule } from "./modules/coaches/coaches.module";
 import { DocumentsModule } from "./modules/documents/documents.module";
 import { ExpensesModule } from "./modules/expenses/expenses.module";
 import { HealthModule } from "./modules/health/health.module";
+import { MailModule } from "./modules/mail/mail.module";
 import { MatchesModule } from "./modules/matches/matches.module";
 import { NotificationsModule } from "./modules/notifications/notifications.module";
 import { OrganizationsModule } from "./modules/organizations/organizations.module";
@@ -28,6 +29,7 @@ import { TenantMiddleware } from "./shared/tenant/tenant.middleware";
     ConfigModule.forRoot({ isGlobal: true, validate: validateEnv }),
     PrismaModule,
     SharedModule,
+    MailModule,
     HealthModule,
     AuthModule,
     OrganizationsModule,

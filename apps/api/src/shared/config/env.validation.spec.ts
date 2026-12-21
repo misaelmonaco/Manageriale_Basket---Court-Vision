@@ -50,6 +50,17 @@ describe("validateEnv", () => {
     expect(() => validateEnv({ ...valid, CRON_SECRET: "x".repeat(32) })).not.toThrow();
   });
 
+  it("validates Resend webhook secret and mail retry count when set", () => {
+    expect(() => validateEnv({ ...valid, RESEND_WEBHOOK_SECRET: "bad_secret" })).toThrow(/RESEND_WEBHOOK_SECRET/);
+    expect(() => validateEnv({ ...valid, RESEND_WEBHOOK_SECRET: "whsec_short" })).toThrow(/RESEND_WEBHOOK_SECRET/);
+    expect(() => validateEnv({ ...valid, RESEND_WEBHOOK_SECRET: "whsec_1234567890abcdef" })).not.toThrow();
+
+    expect(() => validateEnv({ ...valid, MAIL_MAX_ATTEMPTS: "0" })).toThrow(/MAIL_MAX_ATTEMPTS/);
+    expect(() => validateEnv({ ...valid, MAIL_MAX_ATTEMPTS: "6" })).toThrow(/MAIL_MAX_ATTEMPTS/);
+    expect(() => validateEnv({ ...valid, MAIL_MAX_ATTEMPTS: "2.5" })).toThrow(/MAIL_MAX_ATTEMPTS/);
+    expect(() => validateEnv({ ...valid, MAIL_MAX_ATTEMPTS: "3" })).not.toThrow();
+  });
+
   it("reports every problem at once instead of one per restart", () => {
     expect(() => validateEnv({ NODE_ENV: "development" })).toThrow(/DATABASE_URL[\s\S]*JWT_ACCESS_SECRET[\s\S]*JWT_REFRESH_SECRET/);
   });

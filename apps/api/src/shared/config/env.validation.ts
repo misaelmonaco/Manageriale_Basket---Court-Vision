@@ -50,6 +50,19 @@ export function validateEnv(config: Record<string, unknown>) {
     errors.push("MAIL_FROM is required so outgoing emails have a sender address.");
   }
 
+  const webhookSecret = String(config.RESEND_WEBHOOK_SECRET ?? "").trim();
+  if (webhookSecret && (!webhookSecret.startsWith("whsec_") || webhookSecret.length < 16)) {
+    errors.push('RESEND_WEBHOOK_SECRET must start with "whsec_" and be at least 16 characters.');
+  }
+
+  const mailMaxAttempts = String(config.MAIL_MAX_ATTEMPTS ?? "").trim();
+  if (mailMaxAttempts) {
+    const parsed = Number(mailMaxAttempts);
+    if (!Number.isInteger(parsed) || parsed < 1 || parsed > 5) {
+      errors.push("MAIL_MAX_ATTEMPTS must be an integer between 1 and 5.");
+    }
+  }
+
   if (typeof config.CRON_SECRET === "string" && config.CRON_SECRET && config.CRON_SECRET.length < 16) {
     errors.push("CRON_SECRET must be at least 16 characters.");
   }

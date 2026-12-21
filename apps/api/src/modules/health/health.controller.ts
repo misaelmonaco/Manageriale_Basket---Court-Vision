@@ -8,6 +8,7 @@ import { isEmailVerificationRequired } from "../../shared/config/email-verificat
 import { Roles } from "../../shared/rbac/roles.decorator";
 import { RateLimit } from "../../shared/throttling/rate-limit.decorator";
 import { MailService } from "../mail/mail.service";
+import { testEmailTemplate } from "../mail/mail.templates";
 import { MailTestDto } from "./dto/mail-test.dto";
 
 @ApiTags("Health")
@@ -54,6 +55,7 @@ export class HealthController {
       database: "ok",
       databaseLatencyMs: Date.now() - startedAt,
       mailProvider: this.mail.provider(),
+      mailWebhookConfigured: this.mail.hasWebhookSecret(),
       // Surfaced because a false here means unverified accounts can sign in:
       // easy to leave switched on by accident while debugging delivery.
       emailVerificationRequired: isEmailVerificationRequired(this.config),
@@ -83,13 +85,12 @@ export class HealthController {
   @Post("mail/test")
   @ApiOperation({ summary: "Send a test email to the given address" })
   async sendTestMail(@Body() dto: MailTestDto) {
+    const provider = this.mail.provider();
     const result = await this.mail.send({
       to: dto.to,
-      subject: "CourtVision - email di prova",
-      html: "<p>Se leggi questo messaggio, l'invio delle email funziona.</p>",
-      text: "Se leggi questo messaggio, l'invio delle email funziona.",
+      ...testEmailTemplate(provider),
     });
 
-    return { provider: this.mail.provider(), ...result };
+    return { provider, ...result };
   }
 }

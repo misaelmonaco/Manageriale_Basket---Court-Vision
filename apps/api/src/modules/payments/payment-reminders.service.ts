@@ -12,6 +12,29 @@ type ReminderSummary = {
   paymentsReminded: number;
 };
 
+type RecipientAccount = { email: string; firstName: string; lastName: string };
+
+function sleep(ms: number) {
+  if (ms <= 0) return Promise.resolve();
+  return new Promise<void>((resolve) => setTimeout(resolve, ms));
+}
+
+function deduplicateRecipients(accounts: Array<RecipientAccount | null | undefined>) {
+  const seen = new Set<string>();
+  const unique: Array<{ normalizedEmail: string; account: RecipientAccount }> = [];
+
+  for (const account of accounts) {
+    const email = account?.email?.trim();
+    if (!email || !account) continue;
+    const normalizedEmail = email.toLowerCase();
+    if (seen.has(normalizedEmail)) continue;
+    seen.add(normalizedEmail);
+    unique.push({ normalizedEmail, account: { ...account, email } });
+  }
+
+  return unique;
+}
+
 @Injectable()
 export class PaymentRemindersService {
   private readonly logger = new Logger(PaymentRemindersService.name);
@@ -29,8 +52,10 @@ export class PaymentRemindersService {
    */
   async run(): Promise<ReminderSummary> {
     const now = new Date();
+    const todayKey = now.toISOString().slice(0, 10);
     const horizon = new Date(now.getTime() + this.daysAhead() * 24 * 60 * 60 * 1000);
     const repeatAfter = new Date(now.getTime() - this.repeatAfterDays() * 24 * 60 * 60 * 1000);
+    const throttleMs = this.throttleMs();
 
     const payments = await this.prisma.payment.findMany({
       where: {
@@ -54,12 +79,13 @@ export class PaymentRemindersService {
 
     const summary: ReminderSummary = { considered: payments.length, emailsSent: 0, emailsFailed: 0, paymentsReminded: 0 };
     const loginUrl = `${this.config.get<string>("FRONTEND_URL", "http://localhost:3000").replace(/\/$/, "")}/dashboard/payments`;
+    let sendCount = 0;
 
     for (const payment of payments) {
-      const recipients = [
+      const recipients = deduplicateRecipients([
         payment.player.user,
         ...payment.player.parents.map((link) => link.parent),
-      ].filter((account): account is { email: string; firstName: string; lastName: string } => Boolean(account?.email));
+      ]);
 
       if (!recipients.length) continue;
 
@@ -68,12 +94,18 @@ export class PaymentRemindersService {
       const dueDate = payment.dueDate.toLocaleDateString("it-IT");
       let delivered = false;
 
-      for (const recipient of recipients) {
-        const name = [recipient.firstName, recipient.lastName].filter(Boolean).join(" ") || recipient.email;
+      for (const { normalizedEmail, account } of recipients) {
+        if (sendCount > 0 && throttleMs > 0) {
+          await sleep(throttleMs);
+        }
+        sendCount += 1;
+
+        const name = [account.firstName, account.lastName].filter(Boolean).join(" ") || account.email;
         try {
           const result = await this.mail.send({
-            to: recipient.email,
-            ...paymentReminderTemplate(name, amount, dueDate, overdue, loginUrl),
+            to: account.email,
+            idempotencyKey: `payment-reminder:${payment.id}:${normalizedEmail}:${todayKey}`,
+            ...paymentReminderTemplate(name, amount, dueDate, overdue, loginUrl, payment.description),
           });
           if (result.sent) {
             summary.emailsSent += 1;
@@ -83,7 +115,7 @@ export class PaymentRemindersService {
           }
         } catch (error) {
           summary.emailsFailed += 1;
-          this.logger.error(`Reminder for payment ${payment.id} to ${recipient.email} failed.`, error);
+          this.logger.error(`Reminder for payment ${payment.id} to ${account.email} failed.`, error);
         }
       }
 
@@ -115,5 +147,13 @@ export class PaymentRemindersService {
 
   private batchSize() {
     return Number(this.config.get("PAYMENT_REMINDER_BATCH_SIZE") ?? 200);
+  }
+
+  private throttleMs() {
+    const raw = this.config.get("PAYMENT_REMINDER_THROTTLE_MS");
+    if (raw === undefined || raw === null || raw === "") return 600;
+    const parsed = Number(raw);
+    if (!Number.isFinite(parsed) || parsed < 0) return 600;
+    return Math.trunc(parsed);
   }
 }
