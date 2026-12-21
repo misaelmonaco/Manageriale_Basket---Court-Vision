@@ -21,7 +21,7 @@ packages/
 
 ## Backend Modules
 
-- `Auth`: login, refresh-token rotation, logout, current user
+- `Auth`: registration (`DIRECTOR`/`PLAYER`/`COACH` only), email verification, password reset, login, refresh-token rotation, logout, current user
 - `Organizations`: tenant provisioning for `SUPER_ADMIN`
 - `Teams`: team CRUD entry points with Prisma repository
 - `Players`: player records and parent links with Prisma repository
@@ -30,7 +30,8 @@ packages/
 - `Matches`: coach-managed fixtures and results
 - `Payments`: director-managed player receivables
 - `Expenses`: director-managed operating costs
-- `Mail`: transport-agnostic sender (HTTP provider or SMTP) plus shared templates
+- `Mail`: transport-agnostic sender (Resend HTTP or SMTP) with retries/idempotency, shared responsive HTML templates, and Svix-verified Resend webhooks
+- `Health`: liveness/readiness probes and `SUPER_ADMIN` mail diagnostics
 - `Notifications`: role-scoped club messages
 - `Documents`: tenant-scoped document metadata
 
@@ -51,6 +52,9 @@ Routes use `@Roles(...)` plus global `JwtAuthGuard` and `RolesGuard`.
 ## Initial API Surface
 
 ```text
+POST /api/v1/auth/register
+GET  /api/v1/auth/verify-email
+POST /api/v1/auth/resend-verification
 POST /api/v1/auth/login
 POST /api/v1/auth/refresh
 POST /api/v1/auth/logout
@@ -76,6 +80,11 @@ DELETE /api/v1/notifications/:id
 GET    /api/v1/documents
 POST   /api/v1/documents
 DELETE /api/v1/documents/:id
+POST   /api/v1/mail/webhooks/resend    (Svix HMAC signature)
+GET    /api/v1/health
+GET    /api/v1/health/ready
+GET    /api/v1/health/mail
+POST   /api/v1/health/mail/test
 ```
 
 ## Frontend Session
@@ -122,30 +131,31 @@ Payment reminders run through `POST /payments/reminders/run`, authenticated with
 
 ## Request Hardening
 
-- `validateEnv` rejects missing, placeholder, duplicated or short JWT secrets at boot
+- `validateEnv` rejects missing, placeholder, duplicated or short JWT secrets at boot, as well as invalid mail provider settings, `RESEND_WEBHOOK_SECRET`, `MAIL_MAX_ATTEMPTS` and short `CRON_SECRET` values
+- Public registration unconditionally rejects `SUPER_ADMIN` and `PARENT` (the first `SUPER_ADMIN` is only provisioned via `seed:super-admin`)
 - `RateLimitGuard` throttles the unauthenticated auth routes per IP (and per email on login/resend)
 - CORS accepts `FRONTEND_URL`, `CORS_ORIGINS` and the subdomains of `CORS_ALLOWED_HOSTS` only
 - Swagger at `/docs` is disabled in production unless `SWAGGER_ENABLED=true`
 - Verification emails honour `EMAIL_VERIFICATION_COOLDOWN_MINUTES` on both login and resend
-- `PLAYER` and `PARENT` only read the payments of their own (or their children's) player profile
+- `PLAYER` and `PARENT` are scoped row-level across `teams`, `players`, `trainings`, `matches`, and `payments` to only their own (or their linked children's) profiles, teams, schedules, and payments (with teammate payments omitted on `GET /teams/:id`)
 
 ## Operations
 
-- `GET /api/v1/health` is a liveness probe; `GET /api/v1/health/ready` also pings the database and reports the mail transport, the effective `NODE_ENV` and whether email verification is enforced, answering 503 when Postgres is unreachable
+- Production hosting (EU / GDPR): frontend and API on Render (Frankfurt), PostgreSQL on Neon (Frankfurt), transactional email on Resend (Ireland `eu-west-1`) with DNS verified on Aruba (`courtvisionmanager.pro`)
+- `GET /api/v1/health` is a liveness probe; `GET /api/v1/health/ready` also pings the database and reports the mail transport, `mailWebhookConfigured`, the effective `NODE_ENV` and whether email verification is enforced, answering 503 when Postgres is unreachable
 - `AllExceptionsFilter` is the single error exit point: it maps Prisma failures to HTTP codes (P2002 conflict, P2003 bad request, P2025 not found), logs 5xx with a stack, and never returns an internal message
 - `RequestLoggingInterceptor` logs one line per request (method, path, status, duration), skipping health probes
-- The first administrator is bootstrapped by `pnpm --filter @basket/api seed:super-admin`, which is idempotent: it skips once a `SUPER_ADMIN` exists and never overwrites a password unless `SUPER_ADMIN_RESET=true`, so it can stay in the deploy pipeline
+- The first administrator is bootstrapped by `pnpm --filter @basket/api seed:super-admin` (or `cd apps/api && node create-super-admin.cjs && node dist/main.js` in Render's start command), which is idempotent: it skips once a `SUPER_ADMIN` exists and never overwrites a password unless `SUPER_ADMIN_RESET=true`, so it can stay in the deploy pipeline
 - Migrations are applied with `pnpm --filter @basket/api prisma:deploy` (`prisma migrate deploy`); `prisma:migrate` is the development-only command and must never run against production
 - CI (`.github/workflows/ci.yml`) generates the Prisma client, type-checks, runs the API test suite and builds both apps
 
 ## Testing
 
-`pnpm --filter @basket/api test` runs Jest over the units where a regression would be a security bug: tenant resolution, RBAC, rate limiting and payment ownership filters. They use hand-built fakes instead of a live database, so they need no running Postgres.
+`pnpm --filter @basket/api test` runs Jest over the units where a regression would be a security or correctness bug: tenant resolution, RBAC, rate limiting, env validation, payment ownership filters, payment reminder deduplication, mail retries/transport verification, Resend webhook Svix verification, training time bounds, and document deletion rules. They use hand-built fakes instead of a live database, so they need no running Postgres.
 
 ## Production Hardening To Add Next
 
 - Audit logging for the update and delete endpoints
-- Row-level ownership filters for the remaining player/parent visible resources
 - File storage adapter for documents
 - E2E tests covering the full auth and tenant-isolation flows against a real database
 - ESLint configuration: both `lint` scripts are declared but no config or dependency exists yet
