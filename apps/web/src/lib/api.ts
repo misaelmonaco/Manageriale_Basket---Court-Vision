@@ -60,7 +60,11 @@ async function failureMessage(response: Response) {
 }
 
 /** Rotates the token pair once, returning the new access token or null. */
-async function refreshSession(): Promise<string | null> {
+async function rotateTokens(expiredToken: string): Promise<string | null> {
+  // Another tab may have rotated the pair while this one was waiting.
+  const current = accessToken();
+  if (current && current !== expiredToken) return current;
+
   const refreshToken = refreshTokenValue();
   if (!refreshToken) return null;
 
@@ -78,8 +82,18 @@ async function refreshSession(): Promise<string | null> {
   return session.accessToken;
 }
 
-function refreshOnce() {
-  refreshInFlight ??= refreshSession()
+/** Tabs share the stored tokens, and each refresh token works only once. */
+async function refreshSession(expiredToken: string): Promise<string | null> {
+  if (typeof navigator === "undefined" || !navigator.locks) {
+    return rotateTokens(expiredToken);
+  }
+  return await navigator.locks.request("courtvision-refresh", () =>
+    rotateTokens(expiredToken),
+  );
+}
+
+function refreshOnce(expiredToken: string) {
+  refreshInFlight ??= refreshSession(expiredToken)
     .catch(() => null)
     .finally(() => {
       refreshInFlight = null;
@@ -93,7 +107,7 @@ export async function apiFetch<T>(path: string, init: ApiInit = {}): Promise<T> 
   // An expired access token is the common case after 15 minutes of work:
   // rotate it and replay the request instead of dropping the user at /login.
   if (response.status === 401 && init.token && !NO_REFRESH_PATHS.some((p) => path.startsWith(p))) {
-    const renewed = await refreshOnce();
+    const renewed = await refreshOnce(init.token);
 
     if (renewed) {
       response = await buildRequest(path, { ...init, token: renewed });
@@ -207,9 +221,11 @@ export type RegisterPayload = {
   firstName?: string;
   lastName?: string;
   birthDate: string;
-  role: "DIRECTOR";
+  role: "DIRECTOR" | "PLAYER" | "COACH";
   organizationName?: string;
   organizationSlug?: string;
+  jerseyNumber?: number;
+  licenseNumber?: string;
 };
 
 export function register(payload: RegisterPayload) {

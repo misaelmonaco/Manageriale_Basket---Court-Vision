@@ -2,6 +2,7 @@ import { BadRequestException, ForbiddenException, Injectable } from "@nestjs/com
 import { PaymentStatus, Prisma, Role } from "@prisma/client";
 import { PrismaService } from "../../prisma/prisma.service";
 import { RequestUser } from "../../shared/auth/request-user.type";
+import { safeUserSelect } from "../../shared/prisma/safe-user.select";
 import { TenantService } from "../../shared/tenant/tenant.service";
 import { CreatePaymentDto } from "./dto/create-payment.dto";
 import { PaymentQueryDto } from "./dto/payment-query.dto";
@@ -25,7 +26,7 @@ export class PaymentsService {
     };
 
     const [data, total] = await this.prisma.$transaction([
-      this.prisma.payment.findMany({ where, include: { player: { include: { user: true } } }, orderBy: { dueDate: "asc" }, skip: (query.page - 1) * query.pageSize, take: query.pageSize }),
+      this.prisma.payment.findMany({ where, include: { player: { include: { user: { select: safeUserSelect } } } }, orderBy: { dueDate: "asc" }, skip: (query.page - 1) * query.pageSize, take: query.pageSize }),
       this.prisma.payment.count({ where })
     ]);
     return { data, total, page: query.page, pageSize: query.pageSize };
@@ -49,7 +50,7 @@ export class PaymentsService {
         status,
         paidAt: status === PaymentStatus.PAID ? new Date() : null
       },
-      include: { player: { include: { user: true } } }
+      include: { player: { include: { user: { select: safeUserSelect } } } }
     });
   }
 

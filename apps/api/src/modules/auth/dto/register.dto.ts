@@ -56,7 +56,7 @@ export class RegisterDto {
 
   @ApiPropertyOptional({
     example: "basket-roma",
-    description: "Creates a DIRECTOR tenant or links PLAYER/COACH profiles when the slug exists.",
+    description: "Slug of the new DIRECTOR tenant, rejected when already taken. Ignored for PLAYER and COACH.",
   })
   @IsOptional()
   @Matches(/^[a-z0-9-]+$/)

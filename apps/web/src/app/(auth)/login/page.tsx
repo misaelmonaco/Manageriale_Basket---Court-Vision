@@ -284,13 +284,13 @@ export default function LoginPage() {
 
       <div className="mt-7 space-y-2.5 border-t border-[#E2E5EA] pt-5 text-center dark:border-border">
         <p className="text-[14px] text-[#5B6475] dark:text-slate-300">
-          Sei una società sportiva?{" "}
+          Non hai ancora un account?{" "}
           <Link href="/register" className={authLinkClass}>
-            Registra la tua società
+            Registrati
           </Link>
         </p>
         <p className="text-[13.5px] leading-snug text-[#5B6475] dark:text-slate-300">
-          Sei un giocatore, un allenatore o un genitore? Accedi con le credenziali fornite dalla tua società.
+          Società, allenatori e giocatori possono registrarsi direttamente. Sei un genitore? Chiedi l&apos;accesso alla tua società.
         </p>
       </div>
     </AuthShell>

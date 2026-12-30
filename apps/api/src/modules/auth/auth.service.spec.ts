@@ -55,7 +55,7 @@ describe("AuthService director-managed onboarding", () => {
     };
   }
 
-  it.each([Role.PLAYER, Role.COACH, Role.PARENT, Role.SUPER_ADMIN])(
+  it.each([Role.PARENT, Role.SUPER_ADMIN])(
     "rejects public registration for role %s",
     async (role) => {
       const prisma = { user: { findFirst: jest.fn() } };
@@ -65,6 +65,66 @@ describe("AuthService director-managed onboarding", () => {
       expect(prisma.user.findFirst).not.toHaveBeenCalled();
     },
   );
+
+  it("allows public registration for PLAYER and COACH as UNASSIGNED when no slug is passed", async () => {
+    const playerCreate = jest.fn().mockResolvedValue({});
+    const coachCreate = jest.fn().mockResolvedValue({});
+    const userCreate = jest.fn(async ({ data }: { data: Record<string, unknown> }) => ({
+      id: `u-${String(data.role).toLowerCase()}`,
+      ...data,
+    }));
+    const prisma = {
+      user: { findFirst: jest.fn().mockResolvedValue(null) },
+      organization: { findUnique: jest.fn().mockResolvedValue(null) },
+      emailVerificationToken: { create: jest.fn().mockResolvedValue({}) },
+      $transaction: jest.fn(async (cb: (tx: unknown) => Promise<unknown>) =>
+        cb({
+          user: { create: userCreate },
+          player: { create: playerCreate },
+          coach: { create: coachCreate },
+        }),
+      ),
+    };
+    const { service, mailSend } = buildService(prisma);
+
+    const playerRes = await service.register({
+      ...registerDto(Role.PLAYER),
+      jerseyNumber: 12,
+    });
+    expect(playerRes.success).toBe(true);
+    expect(playerRes.profileAssignment?.assignmentStatus).toBe("UNASSIGNED");
+    expect(playerCreate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          jerseyNumber: 12,
+          assignmentStatus: "UNASSIGNED",
+        }),
+      }),
+    );
+
+    const coachRes = await service.register({
+      ...registerDto(Role.COACH),
+      username: "luca.coach",
+      email: "luca@coach.it",
+      licenseNumber: "FIP-999",
+    });
+    expect(coachRes.success).toBe(true);
+    expect(coachRes.profileAssignment?.assignmentStatus).toBe("UNASSIGNED");
+    expect(coachCreate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          licenseNumber: "FIP-999",
+          assignmentStatus: "UNASSIGNED",
+        }),
+      }),
+    );
+    expect(userCreate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ mustCompleteOnboarding: false }),
+      }),
+    );
+    expect(mailSend).toHaveBeenCalledTimes(2);
+  });
 
   it("allows public registration for DIRECTOR and normalizes email and username", async () => {
     const createdUser = {
@@ -104,6 +164,122 @@ describe("AuthService director-managed onboarding", () => {
     expect(result.success).toBe(true);
     expect(result.email).toBe("mario@club.it");
     expect(mailSend).toHaveBeenCalledTimes(1);
+  });
+
+  it("rejects a DIRECTOR registering with the slug of an existing organization", async () => {
+    const userCreate = jest.fn();
+    const prisma = {
+      user: { findFirst: jest.fn().mockResolvedValue(null), create: userCreate },
+      organization: { findUnique: jest.fn().mockResolvedValue({ id: "org-victim", slug: "club-test" }) },
+      $transaction: jest.fn(),
+    };
+    const { service, mailSend } = buildService(prisma);
+
+    await expect(
+      service.register({ ...registerDto(Role.DIRECTOR), organizationSlug: "club-test" }),
+    ).rejects.toThrow(ConflictException);
+    expect(userCreate).not.toHaveBeenCalled();
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+    expect(mailSend).not.toHaveBeenCalled();
+  });
+
+  it.each([Role.PLAYER, Role.COACH])("never attaches a %s to an organization through its slug", async (role) => {
+    const create = jest.fn(async ({ data }: { data: Record<string, unknown> }) => ({ id: "u-1", ...data }));
+    const prisma = {
+      user: { findFirst: jest.fn().mockResolvedValue(null) },
+      organization: { findUnique: jest.fn().mockResolvedValue({ id: "org-victim", slug: "club-test" }) },
+      emailVerificationToken: { create: jest.fn().mockResolvedValue({}) },
+      $transaction: jest.fn(async (cb: (tx: unknown) => Promise<unknown>) =>
+        cb({ user: { create }, player: { create }, coach: { create } }),
+      ),
+    };
+    const { service } = buildService(prisma);
+
+    const result = await service.register({ ...registerDto(role), organizationSlug: "club-test" });
+
+    expect(create).toHaveBeenCalledTimes(2);
+    for (const [args] of create.mock.calls) expect(args.data.organizationId).toBeUndefined();
+    expect(result.profileAssignment).toEqual({
+      assignedToOrganization: false,
+      assignmentStatus: "UNASSIGNED",
+      organizationSlug: null,
+    });
+  });
+
+  describe("refresh token rotation", () => {
+    type Row = { id: string; userId: string; tokenHash: string; revokedAt: Date | null; expiresAt: Date };
+
+    async function signedIn() {
+      const account = {
+        id: "11111111-1111-4111-8111-111111111111",
+        organizationId: "org-1",
+        email: "mario@club.it",
+        username: "mario.rossi",
+        emailVerifiedAt: new Date(),
+        mustCompleteOnboarding: false,
+        passwordHash: await bcrypt.hash("Password123!", 4),
+        firstName: "Mario",
+        lastName: "Rossi",
+        role: Role.PLAYER,
+        isActive: true,
+      };
+      const rows: Row[] = [];
+      const prisma = {
+        user: {
+          findFirst: jest.fn().mockResolvedValue(account),
+          findUnique: jest.fn().mockResolvedValue(account),
+        },
+        refreshToken: {
+          create: jest.fn(async ({ data }: { data: Omit<Row, "id" | "revokedAt"> }) => {
+            rows.push({ id: String(rows.length), revokedAt: null, ...data });
+          }),
+          findFirst: jest.fn(
+            async ({ where }: { where: { userId: string; tokenHash: string } }) =>
+              rows.find((r) => r.userId === where.userId && r.tokenHash === where.tokenHash && !r.revokedAt) ?? null,
+          ),
+          updateMany: jest.fn(async ({ where }: { where: { id?: string } }) => {
+            const hits = rows.filter((r) => r.id === where.id && !r.revokedAt);
+            for (const row of hits) row.revokedAt = new Date();
+            return { count: hits.length };
+          }),
+        },
+      };
+      const { service } = buildService(prisma);
+      const login = async () => {
+        const session = await service.login("mario.rossi", "Password123!");
+        if (session.requiresOnboarding) throw new Error("Expected a session");
+        return session;
+      };
+      return { service, login };
+    }
+
+    it("rejects a token that was already used", async () => {
+      const { service, login } = await signedIn();
+      const first = await login();
+      const second = await service.refresh(first.refreshToken);
+
+      expect(second.refreshToken).not.toBe(first.refreshToken);
+      await expect(service.refresh(first.refreshToken)).rejects.toThrow(ForbiddenException);
+      await expect(service.refresh(second.refreshToken)).resolves.toHaveProperty("accessToken");
+    });
+
+    it("lets only one of two simultaneous requests consume a token", async () => {
+      const { service, login } = await signedIn();
+      const { refreshToken } = await login();
+
+      const results = await Promise.allSettled([service.refresh(refreshToken), service.refresh(refreshToken)]);
+
+      expect(results.map((r) => r.status).sort()).toEqual(["fulfilled", "rejected"]);
+    });
+
+    it("keeps sessions on different devices independent", async () => {
+      const { service, login } = await signedIn();
+      const phone = await login();
+      const laptop = await login();
+
+      await service.refresh(laptop.refreshToken);
+      await expect(service.refresh(phone.refreshToken)).resolves.toHaveProperty("accessToken");
+    });
   });
 
   it("returns an onboarding challenge when logging in by username before completing onboarding", async () => {

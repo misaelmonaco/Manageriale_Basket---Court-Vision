@@ -23,21 +23,65 @@ function HeroCourtSvg() {
   return (
     <svg
       aria-hidden="true"
-      className="pointer-events-none absolute inset-0 h-full w-full text-white opacity-[0.07]"
-      viewBox="0 0 800 900"
-      preserveAspectRatio="xMidYMid slice"
+      className="pointer-events-none mx-auto mt-auto block max-h-[52vh] w-full max-w-[780px] shrink-0 text-white"
+      viewBox="0 0 800 540"
+      preserveAspectRatio="xMidYMax meet"
       fill="none"
     >
-      <rect x="32" y="32" width="736" height="836" stroke="currentColor" strokeWidth="1" />
-      <line x1="32" y1="450" x2="768" y2="450" stroke="currentColor" strokeWidth="1" />
-      <circle cx="400" cy="450" r="96" stroke="currentColor" strokeWidth="1" />
-      <circle cx="400" cy="450" r="28" stroke="currentColor" strokeWidth="1" />
-      <rect x="275" y="32" width="250" height="220" stroke="currentColor" strokeWidth="1" />
-      <circle cx="400" cy="252" r="82" stroke="currentColor" strokeWidth="1" />
-      <path d="M 110 32 V 145 A 290 290 0 0 0 690 145 V 32" stroke="currentColor" strokeWidth="1" />
-      <rect x="275" y="648" width="250" height="220" stroke="currentColor" strokeWidth="1" />
-      <circle cx="400" cy="648" r="82" stroke="currentColor" strokeWidth="1" />
-      <path d="M 110 868 V 755 A 290 290 0 0 1 690 755 V 868" stroke="currentColor" strokeWidth="1" />
+      <g className="opacity-[0.16]" stroke="currentColor">
+        {/* Baseline & open sidelines (15m wide @ 50u/m) */}
+        <path d="M 25 60 V 520 H 775 V 60" strokeWidth="1.5" vectorEffect="non-scaling-stroke" />
+
+        {/* 3-point line (r = 6.75m from rim, corners 0.90m from sidelines) */}
+        <path
+          d="M 70 520 V 370.5 A 337.5 337.5 0 0 1 730 370.5 V 520"
+          strokeWidth="1.5"
+          vectorEffect="non-scaling-stroke"
+        />
+
+        {/* Paint / key (4.90m x 5.80m) */}
+        <rect x="277.5" y="230" width="245" height="290" strokeWidth="1.5" vectorEffect="non-scaling-stroke" />
+
+        {/* FIBA rebound lane hash marks */}
+        <path
+          d="M 269 432.5 H 277.5 M 522.5 432.5 H 531 M 269 327.5 H 277.5 M 522.5 327.5 H 531 M 269 285 H 277.5 M 522.5 285 H 531"
+          strokeWidth="1.25"
+          vectorEffect="non-scaling-stroke"
+        />
+        <rect x="270" y="370" width="7.5" height="20" fill="currentColor" stroke="none" />
+        <rect x="522.5" y="370" width="7.5" height="20" fill="currentColor" stroke="none" />
+
+        {/* Free-throw circle (r = 1.80m): solid outside, dashed inside */}
+        <path d="M 310 230 A 90 90 0 0 1 490 230" strokeWidth="1.5" vectorEffect="non-scaling-stroke" />
+        <path
+          d="M 310 230 A 90 90 0 0 0 490 230"
+          strokeWidth="1.25"
+          strokeDasharray="6 6"
+          vectorEffect="non-scaling-stroke"
+        />
+
+        {/* Restricted area semicircle (r = 1.25m) */}
+        <path
+          d="M 337.5 460 V 441.25 A 62.5 62.5 0 0 1 462.5 441.25 V 460"
+          strokeWidth="1.25"
+          vectorEffect="non-scaling-stroke"
+        />
+
+        {/* Backboard & support */}
+        <line x1="355" y1="460" x2="445" y2="460" strokeWidth="2" vectorEffect="non-scaling-stroke" />
+        <line x1="400" y1="460" x2="400" y2="452.5" strokeWidth="1.5" vectorEffect="non-scaling-stroke" />
+      </g>
+
+      {/* Signature coral rim accent */}
+      <circle
+        cx="400"
+        cy="441.25"
+        r="11.25"
+        stroke="#EF4B35"
+        strokeOpacity="0.65"
+        strokeWidth="2"
+        vectorEffect="non-scaling-stroke"
+      />
     </svg>
   );
 }
@@ -81,9 +125,7 @@ export function AuthShell({
   return (
     <main className="grid min-h-[100dvh] w-full grid-cols-1 lg:grid-cols-[1.1fr_1fr]">
       {/* Left Hero Panel (desktop only) */}
-      <section className="relative hidden flex-col justify-between overflow-hidden bg-[#0B1120] px-14 py-12 text-white lg:flex lg:border-r lg:border-white/[0.08] xl:px-20">
-        <HeroCourtSvg />
-
+      <section className="relative hidden flex-col justify-between overflow-hidden bg-[#0B1120] px-12 pt-10 text-white lg:flex lg:border-r lg:border-white/[0.08] xl:px-16 xl:pt-12">
         <div className="relative z-10">
           <div className="inline-flex items-center rounded-xl border border-white/10 bg-white px-3.5 py-2">
             <img
@@ -94,7 +136,7 @@ export function AuthShell({
           </div>
         </div>
 
-        <div className="relative z-10 my-auto max-w-xl py-10">
+        <div className="relative z-10 mt-10 max-w-xl pb-4 xl:mt-14">
           <h2 className="max-w-[16ch] text-[40px] font-bold leading-[1.12] tracking-tight text-white [text-wrap:balance] xl:text-[44px]">
             {heroTitle}
           </h2>
@@ -103,7 +145,7 @@ export function AuthShell({
           </p>
         </div>
 
-        <div aria-hidden="true" />
+        <HeroCourtSvg />
       </section>
 
       {/* Right Auth Column */}

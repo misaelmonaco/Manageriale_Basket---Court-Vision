@@ -10,7 +10,7 @@ import {
 import { ConfigService } from "@nestjs/config";
 import { JwtService } from "@nestjs/jwt";
 import { ProfileAssignmentStatus, Role, User } from "@prisma/client";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import * as bcrypt from "bcrypt";
 import { PrismaService } from "../../prisma/prisma.service";
 import { RequestUser } from "../../shared/auth/request-user.type";
@@ -51,9 +51,15 @@ export class AuthService {
   async register(dto: RegisterDto) {
     this.assertEmailVerificationReady();
 
-    if (dto.role !== Role.DIRECTOR) {
+    if (dto.role === Role.SUPER_ADMIN) {
       throw new ForbiddenException(
-        "Solo i dirigenti possono registrarsi autonomamente. Giocatori e allenatori vengono creati dalla propria società.",
+        "SUPER_ADMIN registration is not available from the public registration form.",
+      );
+    }
+
+    if (dto.role === Role.PARENT) {
+      throw new ForbiddenException(
+        "Parent registration is not available from the public registration form.",
       );
     }
 
@@ -80,6 +86,53 @@ export class AuthService {
       lastName: dto.lastName?.trim() ?? "",
     };
 
+    if (dto.role === Role.PLAYER || dto.role === Role.COACH) {
+      // A slug is public information, so it must never grant membership: these
+      // profiles stay unassigned until a director assigns them.
+      const assignmentStatus = ProfileAssignmentStatus.UNASSIGNED;
+
+      const user = await this.prisma.$transaction(async (tx) => {
+        const createdUser = await tx.user.create({
+          data: {
+            email,
+            passwordHash,
+            mustCompleteOnboarding: false,
+            ...userProfile,
+            role: dto.role,
+          },
+        });
+
+        if (dto.role === Role.PLAYER) {
+          await tx.player.create({
+            data: {
+              userId: createdUser.id,
+              birthDate: new Date(dto.birthDate),
+              jerseyNumber: dto.jerseyNumber,
+              assignmentStatus,
+            },
+          });
+        }
+
+        if (dto.role === Role.COACH) {
+          await tx.coach.create({
+            data: {
+              userId: createdUser.id,
+              licenseNumber: dto.licenseNumber,
+              assignmentStatus,
+            },
+          });
+        }
+
+        return createdUser;
+      });
+
+      return this.registrationResponse(user, {
+        assignedToOrganization: false,
+        assignmentStatus,
+        organizationSlug: null,
+      });
+    }
+
     const requestedDirectorSlug = dto.organizationSlug?.trim();
     const existingDirectorOrganization = requestedDirectorSlug
       ? await this.prisma.organization.findUnique({
@@ -87,22 +140,12 @@ export class AuthService {
         })
       : null;
 
+    // Public registration only ever creates a new organization. Joining an
+    // existing one as DIRECTOR would hand the whole tenant to a stranger.
     if (existingDirectorOrganization) {
-      const user = await this.prisma.user.create({
-        data: {
-          organizationId: existingDirectorOrganization.id,
-          email,
-          passwordHash,
-          ...userProfile,
-          role: Role.DIRECTOR,
-        },
-      });
-
-      return this.registrationResponse(user, {
-        assignedToOrganization: true,
-        assignmentStatus: ProfileAssignmentStatus.UNASSIGNED,
-        organizationSlug: existingDirectorOrganization.slug,
-      });
+      throw new ConflictException(
+        "Esiste già una società con questo slug. Scegline un altro.",
+      );
     }
 
     const organizationName =
@@ -331,13 +374,13 @@ export class AuthService {
     const stored = await this.prisma.refreshToken.findFirst({
       where: {
         userId: payload.sub,
+        tokenHash: this.refreshTokenDigest(refreshToken),
         revokedAt: null,
         expiresAt: { gt: new Date() },
       },
-      orderBy: { createdAt: "desc" },
     });
 
-    if (!stored || !(await bcrypt.compare(refreshToken, stored.tokenHash))) {
+    if (!stored) {
       throw new ForbiddenException("Refresh token is invalid or expired.");
     }
 
@@ -347,10 +390,15 @@ export class AuthService {
     if (!user || !user.isActive)
       throw new ForbiddenException("User is disabled or no longer exists.");
 
-    await this.prisma.refreshToken.update({
-      where: { id: stored.id },
+    // Conditional update: of two simultaneous requests with the same token,
+    // only one can consume it.
+    const consumed = await this.prisma.refreshToken.updateMany({
+      where: { id: stored.id, revokedAt: null },
       data: { revokedAt: new Date() },
     });
+    if (consumed.count !== 1) {
+      throw new ForbiddenException("Refresh token is invalid or expired.");
+    }
     return this.issueSession(user);
   }
 
@@ -647,12 +695,14 @@ export class AuthService {
     const refreshToken = await this.jwt.signAsync(payload, {
       secret: this.config.getOrThrow<string>("JWT_REFRESH_SECRET"),
       expiresIn: this.config.get<string>("JWT_REFRESH_TTL", "30d"),
+      // Two sessions opened in the same second must not share a token.
+      jwtid: randomUUID(),
     });
 
     await this.prisma.refreshToken.create({
       data: {
         userId: user.id,
-        tokenHash: await this.hashSecret(refreshToken),
+        tokenHash: this.refreshTokenDigest(refreshToken),
         expiresAt: this.refreshExpiryDate(),
       },
     });
@@ -764,6 +814,14 @@ export class AuthService {
     } catch {
       throw new ForbiddenException("Refresh token is invalid or expired.");
     }
+  }
+
+  /**
+   * bcrypt only reads the first 72 bytes, which are identical in every JWT of
+   * the same user. The token is signed and high-entropy, so SHA-256 is enough.
+   */
+  private refreshTokenDigest(token: string) {
+    return createHash("sha256").update(token).digest("hex");
   }
 
   private hashSecret(value: string) {

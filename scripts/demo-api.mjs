@@ -1202,33 +1202,90 @@ const server = http.createServer(async (req, res) => {
   }
   if (path === "/auth/register" && method === "POST") {
     const body = await readBody(req);
-    if (body.role !== "DIRECTOR") {
+    const role = body.role;
+    if (role !== "DIRECTOR" && role !== "PLAYER" && role !== "COACH") {
       return sendJson(
         res,
         403,
-        {
-          message:
-            "Solo i dirigenti possono registrarsi autonomamente. Giocatori e allenatori vengono creati dalla propria società.",
-        },
+        { message: "Registrazione pubblica non disponibile per questo ruolo." },
         origin,
       );
     }
+    const username = String(body.username ?? "").trim().toLowerCase();
+    const email = String(body.email ?? "").trim().toLowerCase();
+    if (!username || !email || String(body.password ?? "").length < 8) {
+      return sendJson(
+        res,
+        400,
+        { message: "Username, email e password (min 8 caratteri) sono obbligatori." },
+        origin,
+      );
+    }
+    const existing = users.find(
+      (u) =>
+        (u.email && u.email.toLowerCase() === email) ||
+        (u.username && u.username.toLowerCase() === username),
+    );
+    if (existing?.email && existing.email.toLowerCase() === email) {
+      return sendJson(res, 409, { message: "A user with this email already exists." }, origin);
+    }
+    if (existing?.username && existing.username.toLowerCase() === username) {
+      return sendJson(res, 409, { message: "A user with this username already exists." }, origin);
+    }
+    const requestedSlug = String(body.organizationSlug ?? "").trim();
+    const matchedOrg = requestedSlug
+      ? organizations.find((o) => o.slug === requestedSlug) ?? null
+      : null;
+    if (role === "DIRECTOR" && matchedOrg) {
+      return sendJson(
+        res,
+        409,
+        { message: "Esiste già una società con questo slug. Scegline un altro." },
+        origin,
+      );
+    }
+    const assignedOrg = role === "DIRECTOR" ? organizations[0] : null;
     const id = `u-${randomUUID()}`;
     const newUser = {
       id,
-      organizationId: ORG_VIRTUS,
-      username: String(body.username || `user.${id.slice(0, 6)}`).trim().toLowerCase(),
-      email: String(body.email).trim().toLowerCase(),
+      organizationId: assignedOrg?.id ?? null,
+      username,
+      email,
       password: String(body.password),
-      firstName: body.firstName || body.username || "Utente",
+      firstName: body.firstName || username,
       lastName: body.lastName || "",
       birthDate: body.birthDate || "2000-01-01T00:00:00.000Z",
-      role: "DIRECTOR",
+      role,
       isActive: true,
       emailVerifiedAt: new Date().toISOString(),
       mustCompleteOnboarding: false,
     };
     users.push(newUser);
+    if (role === "PLAYER") {
+      players.push({
+        id: `player-${randomUUID()}`,
+        organizationId: null,
+        userId: id,
+        teamId: null,
+        assignmentStatus: "UNASSIGNED",
+        birthDate: newUser.birthDate,
+        jerseyNumber:
+          body.jerseyNumber !== undefined && body.jerseyNumber !== null
+            ? Number(body.jerseyNumber)
+            : null,
+        medicalExpiresAt: null,
+        parentIds: [],
+      });
+    } else if (role === "COACH") {
+      coaches.push({
+        id: `coach-${randomUUID()}`,
+        organizationId: null,
+        userId: id,
+        licenseNumber: body.licenseNumber ?? null,
+        assignmentStatus: "UNASSIGNED",
+        teamIds: [],
+      });
+    }
     return sendJson(
       res,
       201,
@@ -1237,6 +1294,11 @@ const server = http.createServer(async (req, res) => {
         requiresEmailVerification: false,
         emailVerificationSent: false,
         email: newUser.email,
+        profileAssignment: {
+          assignedToOrganization: Boolean(assignedOrg),
+          assignmentStatus: assignedOrg ? "ASSIGNED" : "UNASSIGNED",
+          organizationSlug: assignedOrg?.slug ?? null,
+        },
       },
       origin,
     );

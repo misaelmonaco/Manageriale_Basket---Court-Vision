@@ -4,6 +4,7 @@ import {
   AlertCircle,
   Building2,
   CheckCircle2,
+  Dumbbell,
   Eye,
   EyeOff,
   Loader2,
@@ -23,8 +24,34 @@ import {
 } from "@/components/auth-shell";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { register } from "@/lib/api";
+import { register, type RegisterPayload } from "@/lib/api";
 import { cn } from "@/lib/utils";
+
+const registrationRoles = [
+  {
+    value: "DIRECTOR",
+    label: "Società",
+    description: "Crea e gestisci una nuova società come dirigente.",
+    icon: Building2,
+  },
+  {
+    value: "PLAYER",
+    label: "Giocatore",
+    description: "Registrati come atleta: sarà il dirigente ad assegnarti.",
+    icon: UserPlus,
+  },
+  {
+    value: "COACH",
+    label: "Allenatore",
+    description: "Registrati come coach: sarà il dirigente ad assegnarti.",
+    icon: Dumbbell,
+  },
+] satisfies {
+  value: RegisterPayload["role"];
+  label: string;
+  description: string;
+  icon: typeof Building2;
+}[];
 
 export default function RegisterPage() {
   const [form, setForm] = useState({
@@ -35,8 +62,11 @@ export default function RegisterPage() {
     firstName: "",
     lastName: "",
     birthDate: "",
+    role: "DIRECTOR" as RegisterPayload["role"],
     organizationName: "",
     organizationSlug: "",
+    jerseyNumber: "",
+    licenseNumber: "",
   });
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
@@ -63,11 +93,20 @@ export default function RegisterPage() {
         firstName: form.firstName || undefined,
         lastName: form.lastName || undefined,
         birthDate: form.birthDate,
-        role: "DIRECTOR",
-        organizationName: form.organizationName || undefined,
-        organizationSlug: form.organizationSlug || undefined,
+        role: form.role,
+        organizationName:
+          form.role === "DIRECTOR" ? form.organizationName || undefined : undefined,
+        organizationSlug:
+          form.role === "DIRECTOR" ? form.organizationSlug || undefined : undefined,
+        jerseyNumber:
+          form.role === "PLAYER" && form.jerseyNumber !== ""
+            ? Number(form.jerseyNumber)
+            : undefined,
+        licenseNumber:
+          form.role === "COACH" ? form.licenseNumber || undefined : undefined,
       });
-      setForm({
+      setForm((current) => ({
+        ...current,
         username: "",
         email: "",
         password: "",
@@ -77,11 +116,13 @@ export default function RegisterPage() {
         birthDate: "",
         organizationName: "",
         organizationSlug: "",
-      });
+        jerseyNumber: "",
+        licenseNumber: "",
+      }));
       const successMessage = !response.requiresEmailVerification
-        ? "Account dirigente creato. Ora puoi accedere."
+        ? "Account creato. Ora puoi accedere."
         : response.emailVerificationSent
-          ? "Account dirigente creato. Controlla la tua email e apri il link di verifica prima di accedere."
+          ? "Account creato. Controlla la tua email e apri il link di verifica prima di accedere."
           : "Account creato, ma l'email di verifica non è stata inviata. Controlla la configurazione email.";
       setSuccess(successMessage);
     } catch (submitError) {
@@ -95,35 +136,65 @@ export default function RegisterPage() {
     }
   }
 
+  const isDirector = form.role === "DIRECTOR";
+  const isPlayer = form.role === "PLAYER";
+  const isCoach = form.role === "COACH";
+
   return (
     <AuthShell
       maxWidthClass="max-w-[540px]"
-      heroTitle="Registra la tua società."
-      heroSubtitle="Crea l'account dirigente per gestire squadre, allenatori e atleti."
+      heroTitle="Crea il tuo account."
+      heroSubtitle="Registrati come dirigente di società, allenatore o giocatore."
     >
       <div className="mb-6 space-y-1.5">
-        <h1 className="text-[24px] font-bold tracking-tight text-[#172033] dark:text-slate-100">
-          Registra la tua società
+        <h1 className="text-[24px] font-bold tracking-tight text-[#161E31] dark:text-slate-100">
+          Registrazione
         </h1>
         <p className="text-[14px] text-[#5B6475] dark:text-slate-300">
-          Crea l&apos;account dirigente per iniziare a gestire il tuo club.
+          Scegli il tuo ruolo per creare un nuovo account Court Vision.
         </p>
       </div>
 
-      <div className="mb-6 flex items-start gap-3 rounded-[8px] border border-[#E2E5EA] bg-[#F7F8FA] p-3.5 text-[13.5px] dark:border-border dark:bg-muted/40">
-        <Building2 className="mt-0.5 h-4 w-4 shrink-0 text-[#C9341F] dark:text-[#FF7A66]" />
-        <p className="leading-relaxed text-[#5B6475] dark:text-slate-300">
-          <strong className="font-semibold text-[#172033] dark:text-slate-100">
-            Solo per Dirigenti:
-          </strong>{" "}
-          giocatori e allenatori vengono creati dalla società e ricevono username e password temporanea per il primo accesso.
-        </p>
+      <div className="mb-6 grid gap-2.5 sm:grid-cols-3">
+        {registrationRoles.map((role) => {
+          const Icon = role.icon;
+          const active = form.role === role.value;
+          return (
+            <button
+              key={role.value}
+              type="button"
+              aria-pressed={active}
+              onClick={() => setForm((current) => ({ ...current, role: role.value }))}
+              className={cn(
+                "relative rounded-[8px] border p-3.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-[#1D4ED8]/25",
+                active
+                  ? "border-[#161E31] bg-[#F4F5F7] dark:border-slate-200 dark:bg-muted"
+                  : "border-[#E2E5EA] bg-white hover:bg-[#F7F8FA] dark:border-border dark:bg-card dark:hover:bg-muted/50",
+              )}
+            >
+              <Icon
+                className={cn(
+                  "mb-2 h-4 w-4",
+                  active
+                    ? "text-[#C9341F] dark:text-[#FF7A66]"
+                    : "text-[#5B6475] dark:text-slate-400",
+                )}
+              />
+              <p className="text-sm font-semibold text-[#161E31] dark:text-slate-100">
+                {role.label}
+              </p>
+              <p className="mt-1 text-xs leading-snug text-[#5B6475] dark:text-slate-400">
+                {role.description}
+              </p>
+            </button>
+          );
+        })}
       </div>
 
       <form className="space-y-4" onSubmit={submit}>
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="space-y-1.5">
-            <label htmlFor="reg-first-name" className="block text-sm font-medium text-[#172033] dark:text-slate-200">
+            <label htmlFor="reg-first-name" className="block text-sm font-medium text-[#161E31] dark:text-slate-200">
               Nome
             </label>
             <Input
@@ -136,7 +207,7 @@ export default function RegisterPage() {
             />
           </div>
           <div className="space-y-1.5">
-            <label htmlFor="reg-last-name" className="block text-sm font-medium text-[#172033] dark:text-slate-200">
+            <label htmlFor="reg-last-name" className="block text-sm font-medium text-[#161E31] dark:text-slate-200">
               Cognome
             </label>
             <Input
@@ -152,7 +223,7 @@ export default function RegisterPage() {
 
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="space-y-1.5">
-            <label htmlFor="reg-username" className="block text-sm font-medium text-[#172033] dark:text-slate-200">
+            <label htmlFor="reg-username" className="block text-sm font-medium text-[#161E31] dark:text-slate-200">
               Username
             </label>
             <div className="relative">
@@ -169,7 +240,7 @@ export default function RegisterPage() {
             </div>
           </div>
           <div className="space-y-1.5">
-            <label htmlFor="reg-birthdate" className="block text-sm font-medium text-[#172033] dark:text-slate-200">
+            <label htmlFor="reg-birthdate" className="block text-sm font-medium text-[#161E31] dark:text-slate-200">
               Data di nascita
             </label>
             <Input
@@ -184,7 +255,7 @@ export default function RegisterPage() {
         </div>
 
         <div className="space-y-1.5">
-          <label htmlFor="reg-email" className="block text-sm font-medium text-[#172033] dark:text-slate-200">
+          <label htmlFor="reg-email" className="block text-sm font-medium text-[#161E31] dark:text-slate-200">
             Email
           </label>
           <div className="relative">
@@ -193,7 +264,7 @@ export default function RegisterPage() {
               id="reg-email"
               type="email"
               autoComplete="email"
-              placeholder="dirigente@societa.it"
+              placeholder={isDirector ? "dirigente@societa.it" : "nome@email.it"}
               className={authInputBaseClass}
               value={form.email}
               onChange={(event) => setForm((c) => ({ ...c, email: event.target.value }))}
@@ -204,7 +275,7 @@ export default function RegisterPage() {
 
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="space-y-1.5">
-            <label htmlFor="reg-password" className="block text-sm font-medium text-[#172033] dark:text-slate-200">
+            <label htmlFor="reg-password" className="block text-sm font-medium text-[#161E31] dark:text-slate-200">
               Password
             </label>
             <div className="relative">
@@ -223,14 +294,14 @@ export default function RegisterPage() {
                 type="button"
                 onClick={() => setShowPassword((current) => !current)}
                 aria-label={showPassword ? "Nascondi password" : "Mostra password"}
-                className="absolute right-0.5 top-1/2 inline-flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-md text-[#5B6475] transition hover:bg-muted hover:text-[#172033] focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-[#1D4ED8]/25 dark:text-slate-400 dark:hover:text-slate-100"
+                className="absolute right-0.5 top-1/2 inline-flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-md text-[#5B6475] transition hover:bg-muted hover:text-[#161E31] focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-[#1D4ED8]/25 dark:text-slate-400 dark:hover:text-slate-100"
               >
                 {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
               </button>
             </div>
           </div>
           <div className="space-y-1.5">
-            <label htmlFor="reg-confirm-password" className="block text-sm font-medium text-[#172033] dark:text-slate-200">
+            <label htmlFor="reg-confirm-password" className="block text-sm font-medium text-[#161E31] dark:text-slate-200">
               Conferma password
             </label>
             <div className="relative">
@@ -249,7 +320,7 @@ export default function RegisterPage() {
                 type="button"
                 onClick={() => setShowConfirmPassword((current) => !current)}
                 aria-label={showConfirmPassword ? "Nascondi conferma password" : "Mostra conferma password"}
-                className="absolute right-0.5 top-1/2 inline-flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-md text-[#5B6475] transition hover:bg-muted hover:text-[#172033] focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-[#1D4ED8]/25 dark:text-slate-400 dark:hover:text-slate-100"
+                className="absolute right-0.5 top-1/2 inline-flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-md text-[#5B6475] transition hover:bg-muted hover:text-[#161E31] focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-[#1D4ED8]/25 dark:text-slate-400 dark:hover:text-slate-100"
               >
                 {showConfirmPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
               </button>
@@ -258,31 +329,68 @@ export default function RegisterPage() {
         </div>
 
         <div className="grid gap-4 sm:grid-cols-2">
-          <div className="space-y-1.5">
-            <label htmlFor="reg-org-name" className="block text-sm font-medium text-[#172033] dark:text-slate-200">
-              Nome società
-            </label>
-            <Input
-              id="reg-org-name"
-              placeholder="Basket Roma"
-              className={authInputNoIconClass}
-              value={form.organizationName}
-              onChange={(event) => setForm((c) => ({ ...c, organizationName: event.target.value }))}
-            />
-          </div>
-          <div className="space-y-1.5">
-            <label htmlFor="reg-org-slug" className="block text-sm font-medium text-[#172033] dark:text-slate-200">
-              Slug società
-            </label>
-            <Input
-              id="reg-org-slug"
-              pattern="[a-z0-9-]+"
-              placeholder="basket-roma"
-              className={authInputNoIconClass}
-              value={form.organizationSlug}
-              onChange={(event) => setForm((c) => ({ ...c, organizationSlug: event.target.value }))}
-            />
-          </div>
+          {isDirector && (
+            <div className="space-y-1.5">
+              <label htmlFor="reg-org-slug" className="block text-sm font-medium text-[#161E31] dark:text-slate-200">
+                Slug società (opzionale)
+              </label>
+              <Input
+                id="reg-org-slug"
+                pattern="[a-z0-9-]+"
+                placeholder="basket-roma"
+                className={authInputNoIconClass}
+                value={form.organizationSlug}
+                onChange={(event) => setForm((c) => ({ ...c, organizationSlug: event.target.value }))}
+              />
+            </div>
+          )}
+
+          {isDirector && (
+            <div className="space-y-1.5">
+              <label htmlFor="reg-org-name" className="block text-sm font-medium text-[#161E31] dark:text-slate-200">
+                Nome società
+              </label>
+              <Input
+                id="reg-org-name"
+                placeholder="Basket Roma"
+                className={authInputNoIconClass}
+                value={form.organizationName}
+                onChange={(event) => setForm((c) => ({ ...c, organizationName: event.target.value }))}
+              />
+            </div>
+          )}
+
+          {isPlayer && (
+            <div className="space-y-1.5">
+              <label htmlFor="reg-jersey" className="block text-sm font-medium text-[#161E31] dark:text-slate-200">
+                Numero maglia (opzionale)
+              </label>
+              <Input
+                id="reg-jersey"
+                type="number"
+                min={0}
+                placeholder="23"
+                className={authInputNoIconClass}
+                value={form.jerseyNumber}
+                onChange={(event) => setForm((c) => ({ ...c, jerseyNumber: event.target.value }))}
+              />
+            </div>
+          )}
+
+          {isCoach && (
+            <div className="space-y-1.5">
+              <label htmlFor="reg-license" className="block text-sm font-medium text-[#161E31] dark:text-slate-200">
+                Numero tessera (opzionale)
+              </label>
+              <Input
+                id="reg-license"
+                placeholder="FIP-12345"
+                className={authInputNoIconClass}
+                value={form.licenseNumber}
+                onChange={(event) => setForm((c) => ({ ...c, licenseNumber: event.target.value }))}
+              />
+            </div>
+          )}
         </div>
 
         {error && (
@@ -314,7 +422,7 @@ export default function RegisterPage() {
           ) : (
             <>
               <UserPlus className="mr-2 h-4 w-4" />
-              Registra la società
+              {isDirector ? "Registra la società" : "Registrati"}
             </>
           )}
         </Button>

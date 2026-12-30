@@ -1,6 +1,7 @@
-import { Prisma, Role } from "@prisma/client";
+import { PaymentStatus, Prisma, Role } from "@prisma/client";
 import { PrismaService } from "../../prisma/prisma.service";
 import { RequestUser } from "../../shared/auth/request-user.type";
+import { safeUserSelect } from "../../shared/prisma/safe-user.select";
 import { TenantService } from "../../shared/tenant/tenant.service";
 import { PaymentQueryDto } from "./dto/payment-query.dto";
 import { PaymentsService } from "./payments.service";
@@ -24,12 +25,13 @@ function queryWith(playerId?: string): PaymentQueryDto {
 function setup() {
   const findMany = jest.fn().mockReturnValue([]);
   const count = jest.fn().mockReturnValue(0);
+  const update = jest.fn().mockResolvedValue({});
   const playerCount = jest.fn().mockResolvedValue(1);
   const playerFindMany = jest.fn().mockResolvedValue([{ id: OWN_PLAYER }]);
   const playerParentFindMany = jest.fn().mockResolvedValue([{ playerId: OWN_PLAYER }]);
 
   const prisma = {
-    payment: { findMany, count },
+    payment: { findMany, count, update },
     player: { count: playerCount, findMany: playerFindMany },
     playerParent: { findMany: playerParentFindMany },
     $transaction: (operations: unknown[]) => Promise.resolve([operations[0], operations[1]]),
@@ -39,8 +41,21 @@ function setup() {
   const service = new PaymentsService(prisma, tenant);
 
   const whereUsed = () => (findMany.mock.calls[0]?.[0] as { where: Prisma.PaymentWhereInput }).where;
-  return { service, whereUsed, findMany, playerFindMany, playerParentFindMany };
+  return { service, whereUsed, findMany, update, playerFindMany, playerParentFindMany };
 }
+
+describe("PaymentsService user data", () => {
+  it("never selects the password hash", async () => {
+    const { service, findMany, update } = setup();
+    await service.findAll(userWith(Role.PLAYER), queryWith());
+    await service.updateStatus(userWith(Role.DIRECTOR), "payment-1", PaymentStatus.PAID);
+
+    const include = { player: { include: { user: { select: safeUserSelect } } } };
+    expect(findMany).toHaveBeenCalledWith(expect.objectContaining({ include }));
+    expect(update).toHaveBeenCalledWith(expect.objectContaining({ include }));
+    expect(safeUserSelect).not.toHaveProperty("passwordHash");
+  });
+});
 
 describe("PaymentsService.findAll", () => {
   it("does not restrict a director beyond the tenant", async () => {

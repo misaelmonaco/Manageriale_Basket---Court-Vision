@@ -3,6 +3,7 @@ import { ConfigService } from "@nestjs/config";
 import { ProfileAssignmentStatus, Role } from "@prisma/client";
 import { PrismaService } from "../../prisma/prisma.service";
 import { RequestUser } from "../../shared/auth/request-user.type";
+import { safeUserSelect } from "../../shared/prisma/safe-user.select";
 import { MailService } from "../mail/mail.service";
 import { assignmentTemplate } from "../mail/mail.templates";
 import { AssignOrganizationDto } from "./dto/assign-organization.dto";
@@ -210,7 +211,7 @@ export class UnassignedService {
   }
 
   private async assignPlayerOrganization(user: RequestUser, profileId: string, organizationId: string) {
-    const player = await this.prisma.player.findUnique({ where: { id: profileId }, include: { user: true } });
+    const player = await this.prisma.player.findUnique({ where: { id: profileId } });
     if (!player) throw new NotFoundException("Player profile not found.");
     if (!player.userId) throw new BadRequestException("Player profile is not linked to a user.");
     this.assertDirectorCanUseProfile(user, player.organizationId);
@@ -225,13 +226,13 @@ export class UnassignedService {
           teamId: null,
           assignmentStatus: ProfileAssignmentStatus.ASSIGNED,
         },
-        include: { user: true, organization: true, team: true },
+        include: { user: { select: safeUserSelect }, organization: true, team: true },
       });
     });
   }
 
   private async assignCoachOrganization(user: RequestUser, profileId: string, organizationId: string) {
-    const coach = await this.prisma.coach.findUnique({ where: { id: profileId }, include: { user: true, teams: true } });
+    const coach = await this.prisma.coach.findUnique({ where: { id: profileId }, include: { teams: true } });
     if (!coach) throw new NotFoundException("Coach profile not found.");
     this.assertDirectorCanUseProfile(user, coach.organizationId);
     this.assertCoachIsSvincolato(coach);
@@ -245,7 +246,7 @@ export class UnassignedService {
           organizationId,
           assignmentStatus: ProfileAssignmentStatus.ASSIGNED,
         },
-        include: { user: true, organization: true, teams: { include: { team: true } } },
+        include: { user: { select: safeUserSelect }, organization: true, teams: { include: { team: true } } },
       });
     });
   }
@@ -259,7 +260,7 @@ export class UnassignedService {
     return this.prisma.user.update({
       where: { id: profileId },
       data: { organizationId },
-      include: { organization: true, directorTeams: { include: { team: true } } },
+      select: { ...safeUserSelect, organization: true, directorTeams: { include: { team: true } } },
     });
   }
 
@@ -279,7 +280,7 @@ export class UnassignedService {
           teamId,
           assignmentStatus: ProfileAssignmentStatus.ASSIGNED,
         },
-        include: { user: true, organization: true, team: true },
+        include: { user: { select: safeUserSelect }, organization: true, team: true },
       });
     });
   }
@@ -307,7 +308,7 @@ export class UnassignedService {
 
       return tx.coach.findUniqueOrThrow({
         where: { id: profileId },
-        include: { user: true, organization: true, teams: { include: { team: true } } },
+        include: { user: { select: safeUserSelect }, organization: true, teams: { include: { team: true } } },
       });
     });
   }
@@ -331,7 +332,7 @@ export class UnassignedService {
 
       return tx.user.findUniqueOrThrow({
         where: { id: profileId },
-        include: { organization: true, directorTeams: { include: { team: true } } },
+        select: { ...safeUserSelect, organization: true, directorTeams: { include: { team: true } } },
       });
     });
   }

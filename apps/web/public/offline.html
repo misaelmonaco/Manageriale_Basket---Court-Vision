@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="it">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#0B1120" />
+    <title>Connessione assente — Court Vision</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        min-height: 100dvh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 24px;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+        background: #f4f5f7;
+        color: #161e31;
+      }
+      .card {
+        width: 100%;
+        max-width: 400px;
+        padding: 32px 24px;
+        text-align: center;
+        background: #ffffff;
+        border: 1px solid #dde1e7;
+        border-radius: 10px;
+      }
+      .icon {
+        width: 64px;
+        height: 64px;
+        margin: 0 auto 20px;
+        border-radius: 12px;
+        border: 1px solid #dde1e7;
+        display: block;
+      }
+      h1 {
+        margin: 0 0 8px;
+        font-size: 20px;
+        font-weight: 700;
+        letter-spacing: -0.01em;
+      }
+      p {
+        margin: 0 0 24px;
+        font-size: 14px;
+        line-height: 1.5;
+        color: #5b6475;
+      }
+      button {
+        width: 100%;
+        height: 44px;
+        border: none;
+        border-radius: 8px;
+        background: #c9341f;
+        color: #ffffff;
+        font-size: 15px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      button:hover {
+        background: #a82917;
+      }
+      @media (prefers-color-scheme: dark) {
+        body {
+          background: #0b1120;
+          color: #f3f6fa;
+        }
+        .card {
+          background: #111827;
+          border-color: #273142;
+        }
+        .icon {
+          border-color: #273142;
+        }
+        p {
+          color: #9aa4b6;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main class="card">
+      <img class="icon" src="/icons/icon-192.png" alt="Court Vision" />
+      <h1>Connessione assente</h1>
+      <p>
+        Al momento non sei connesso a Internet. Controlla la rete e riprova per
+        accedere alla tua società.
+      </p>
+      <button type="button" onclick="window.location.reload()">Riprova</button>
+    </main>
+  </body>
+</html>
