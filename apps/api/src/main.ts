@@ -1,4 +1,4 @@
-import { Logger, ValidationPipe } from "@nestjs/common";
+import { Logger } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { NestFactory } from "@nestjs/core";
 import { NestExpressApplication } from "@nestjs/platform-express";
@@ -6,7 +6,7 @@ import { DocumentBuilder, SwaggerModule } from "@nestjs/swagger";
 import cookieParser from "cookie-parser";
 import helmet from "helmet";
 import { AppModule } from "./app.module";
-import { AllExceptionsFilter } from "./shared/filters/all-exceptions.filter";
+import { configureHttp } from "./app.setup";
 import { RequestLoggingInterceptor } from "./shared/logging/request-logging.interceptor";
 
 async function bootstrap() {
@@ -46,7 +46,6 @@ async function bootstrap() {
     }
   };
 
-  app.setGlobalPrefix("api/v1");
   // Behind Render's proxy, so req.ip and req.hostname must come from the
   // forwarded headers rather than from the socket.
   app.set("trust proxy", 1);
@@ -64,14 +63,8 @@ async function bootstrap() {
     methods: ["GET", "HEAD", "PUT", "PATCH", "POST", "DELETE", "OPTIONS"],
     allowedHeaders: ["Content-Type", "Authorization", "x-organization-id", "x-organization-slug"],
   });
-  app.useGlobalPipes(
-    new ValidationPipe({
-      whitelist: true,
-      forbidNonWhitelisted: true,
-      transform: true
-    })
-  );
-  app.useGlobalFilters(new AllExceptionsFilter());
+  // After CORS, so that a rejected upload still carries the CORS headers.
+  configureHttp(app);
   app.useGlobalInterceptors(new RequestLoggingInterceptor());
   app.enableShutdownHooks();
 

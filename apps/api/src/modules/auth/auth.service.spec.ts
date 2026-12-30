@@ -314,14 +314,24 @@ describe("AuthService director-managed onboarding", () => {
     expect(mailSend).not.toHaveBeenCalled();
   });
 
-  it("rejects onboarding tokens in JwtStrategy.validate", () => {
-    const strategy = new JwtStrategy(makeConfig());
-    expect(() =>
+  it("rejects onboarding tokens and closed sessions in JwtStrategy.validate", async () => {
+    const account = { organizationId: "org-1", email: "a@b.it", role: Role.PLAYER, isActive: true, sessionVersion: 2 };
+    const findUnique = jest.fn().mockResolvedValue(account);
+    const strategy = new JwtStrategy(makeConfig(), { user: { findUnique } } as unknown as PrismaService);
+    await expect(
       strategy.validate({ sub: "u-1", organizationId: null, email: null, role: Role.PLAYER, purpose: "onboarding" }),
-    ).toThrow(UnauthorizedException);
+    ).rejects.toThrow(UnauthorizedException);
 
     const valid = { sub: "u-1", organizationId: "org-1", email: "a@b.it", role: Role.PLAYER };
-    expect(strategy.validate(valid)).toEqual(valid);
+    expect(await strategy.validate({ ...valid, sessionVersion: 2 })).toEqual(valid);
+
+    for (const closed of [{ ...valid, sessionVersion: 1 }, valid]) {
+      await expect(strategy.validate(closed)).rejects.toThrow(UnauthorizedException);
+    }
+    for (const gone of [null, { ...account, isActive: false }]) {
+      findUnique.mockResolvedValueOnce(gone);
+      await expect(strategy.validate({ ...valid, sessionVersion: 2 })).rejects.toThrow(UnauthorizedException);
+    }
   });
 
   it("validates onboarding token, temporary password reuse, conflicts, and updates user on completeOnboarding", async () => {

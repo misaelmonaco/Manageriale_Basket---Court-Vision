@@ -18,7 +18,13 @@ export function PwaRegister() {
   useEffect(() => {
     if (typeof window === "undefined") return;
 
-    if ("serviceWorker" in navigator) {
+    if ("serviceWorker" in navigator && process.env.NODE_ENV !== "production") {
+      // Development files keep the same name when they change, so a cached copy
+      // would hide every edit. Remove a worker installed earlier, too.
+      void navigator.serviceWorker
+        .getRegistrations()
+        .then((items) => Promise.all(items.map((item) => item.unregister())));
+    } else if ("serviceWorker" in navigator) {
       navigator.serviceWorker
         .register("/sw.js", { scope: "/" })
         .catch(() => {

@@ -21,14 +21,15 @@ type Payment = {
 };
 type TeamPlayer = {
   id: string;
-  birthDate: string;
+  /** Null when the viewer may not see this player's personal data. */
+  birthDate: string | null;
   jerseyNumber: number | null;
   medicalExpiresAt: string | null;
   user: {
     id: string;
     firstName: string;
     lastName: string;
-    email: string;
+    email: string | null;
     birthDate: string | null;
   } | null;
   payments?: Payment[];
@@ -55,6 +56,18 @@ function playerName(player: TeamPlayer) {
   return player.user
     ? `${player.user.firstName} ${player.user.lastName}`
     : "Non assegnato";
+}
+
+function PlayerName({ player }: { player: TeamPlayer }) {
+  if (!player.birthDate) return <>{playerName(player)}</>;
+  return (
+    <Link
+      className="font-medium text-primary underline-offset-4 hover:underline"
+      href={`/dashboard/players/${player.id}`}
+    >
+      {playerName(player)}
+    </Link>
+  );
 }
 
 export default function TeamDetailPage() {
@@ -86,6 +99,9 @@ export default function TeamDetailPage() {
   if (loading) return <TableSkeleton />;
   if (error) return <p className="text-sm text-primary">{error}</p>;
   if (!team) return null;
+
+  // The API leaves payments out for coaches.
+  const showPayments = team.players.some((player) => player.payments);
 
   return (
     <>
@@ -158,15 +174,10 @@ export default function TeamDetailPage() {
                 key={player.id}
                 className="rounded-md border border-border p-3 text-sm"
               >
-                <Link
-                  className="font-medium text-primary underline-offset-4 hover:underline"
-                  href={`/dashboard/players/${player.id}`}
-                >
-                  {playerName(player)}
-                </Link>
+                <PlayerName player={player} />
                 <div className="mt-2 grid gap-2 text-muted-foreground">
                   <p className="break-words">{player.user?.email ?? ""}</p>
-                  <p>Data di nascita: {isoDate(player.birthDate)}</p>
+                  <p>Data di nascita: {isoDate(player.birthDate) || "-"}</p>
                   <p>Maglia: {player.jerseyNumber ?? "-"}</p>
                   <p>Scadenza visita: {isoDate(player.medicalExpiresAt) || "-"}</p>
                   {latestPayment && (
@@ -192,7 +203,9 @@ export default function TeamDetailPage() {
                 <th className="px-4 py-3 font-medium">Data di nascita</th>
                 <th className="px-4 py-3 font-medium">Maglia</th>
                 <th className="px-4 py-3 font-medium">Scadenza visita</th>
-                <th className="px-4 py-3 font-medium">Ultimo pagamento</th>
+                {showPayments && (
+                  <th className="px-4 py-3 font-medium">Ultimo pagamento</th>
+                )}
               </tr>
             </thead>
             <tbody>
@@ -200,7 +213,7 @@ export default function TeamDetailPage() {
                 <tr>
                   <td
                     className="px-4 py-8 text-center text-muted-foreground"
-                    colSpan={6}
+                    colSpan={showPayments ? 6 : 5}
                   >
                     Nessun giocatore
                   </td>
@@ -211,20 +224,15 @@ export default function TeamDetailPage() {
                 return (
                   <tr key={player.id} className="border-t border-border">
                     <td className="px-4 py-3 font-medium">
-                      <Link
-                        className="text-primary underline-offset-4 hover:underline"
-                        href={`/dashboard/players/${player.id}`}
-                      >
-                        {playerName(player)}
-                      </Link>
+                      <PlayerName player={player} />
                     </td>
-                    <td className="px-4 py-3">{player.user?.email ?? ""}</td>
-                    <td className="px-4 py-3">{isoDate(player.birthDate)}</td>
+                    <td className="px-4 py-3">{player.user?.email ?? "-"}</td>
+                    <td className="px-4 py-3">{isoDate(player.birthDate) || "-"}</td>
                     <td className="px-4 py-3">{player.jerseyNumber ?? "-"}</td>
                     <td className="px-4 py-3">
                       {isoDate(player.medicalExpiresAt) || "-"}
                     </td>
-                    <td className="px-4 py-3">
+                    {showPayments && <td className="px-4 py-3">
                       {latestPayment ? (
                         <div className="flex items-center gap-2">
                           <span>{fromCents(latestPayment.amountCents)}</span>
@@ -236,7 +244,7 @@ export default function TeamDetailPage() {
                       ) : (
                         "-"
                       )}
-                    </td>
+                    </td>}
                   </tr>
                 );
               })}

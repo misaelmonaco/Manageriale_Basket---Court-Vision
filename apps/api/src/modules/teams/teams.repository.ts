@@ -74,6 +74,8 @@ export class TeamsRepository {
           include: {
             user: { select: { id: true, firstName: true, lastName: true, email: true, birthDate: true } },
             payments: paymentsInclude,
+            // Only used to recognise the caller's own children.
+            parents: { where: { parentId: paymentScope?.parentUserId ?? undefined }, select: { parentId: true } },
           },
           orderBy: { user: { lastName: "asc" } },
         },

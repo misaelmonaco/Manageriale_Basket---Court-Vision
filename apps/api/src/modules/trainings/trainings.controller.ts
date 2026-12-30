@@ -1,11 +1,12 @@
-import { Body, Controller, Delete, Get, Param, Patch, Post, Query } from "@nestjs/common";
+import { Body, Controller, Delete, Get, Param, Patch, Post, Put, Query } from "@nestjs/common";
 import { ApiBearerAuth, ApiTags } from "@nestjs/swagger";
 import { Role } from "@prisma/client";
 import { CurrentUser } from "../../shared/auth/current-user.decorator";
 import { RequestUser } from "../../shared/auth/request-user.type";
-import { PageQueryDto } from "../../shared/pagination/page-query.dto";
+import { DateRangeQueryDto } from "../../shared/pagination/date-range-query.dto";
 import { Roles } from "../../shared/rbac/roles.decorator";
 import { CreateTrainingDto } from "./dto/create-training.dto";
+import { SetAttendanceDto } from "./dto/set-attendance.dto";
 import { UpdateTrainingDto } from "./dto/update-training.dto";
 import { TrainingsService } from "./trainings.service";
 
@@ -17,7 +18,7 @@ export class TrainingsController {
 
   @Get()
   @Roles(Role.SUPER_ADMIN, Role.DIRECTOR, Role.COACH, Role.PLAYER, Role.PARENT)
-  findAll(@CurrentUser() user: RequestUser, @Query() query: PageQueryDto) {
+  findAll(@CurrentUser() user: RequestUser, @Query() query: DateRangeQueryDto) {
     return this.service.findAll(user, query);
   }
 
@@ -25,6 +26,25 @@ export class TrainingsController {
   @Roles(Role.SUPER_ADMIN, Role.DIRECTOR, Role.COACH)
   create(@CurrentUser() user: RequestUser, @Body() dto: CreateTrainingDto) {
     return this.service.create(user, dto);
+  }
+
+  /** Declared before ":id", which would otherwise match it. */
+  @Get("pending-attendance")
+  @Roles(Role.PLAYER)
+  pendingAttendance(@CurrentUser() user: RequestUser) {
+    return this.service.pendingAttendance(user);
+  }
+
+  @Get(":id/attendance")
+  @Roles(Role.SUPER_ADMIN, Role.DIRECTOR, Role.COACH)
+  attendance(@CurrentUser() user: RequestUser, @Param("id") id: string) {
+    return this.service.attendance(user, id);
+  }
+
+  @Put(":id/attendance")
+  @Roles(Role.PLAYER)
+  setAttendance(@CurrentUser() user: RequestUser, @Param("id") id: string, @Body() dto: SetAttendanceDto) {
+    return this.service.setAttendance(user, id, dto.status);
   }
 
   @Get(":id")

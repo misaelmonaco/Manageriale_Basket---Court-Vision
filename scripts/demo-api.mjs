@@ -699,6 +699,10 @@ const documents = [
 const accessTokens = new Map();
 const refreshTokens = new Map();
 const onboardingTokens = new Map();
+const notifications = [];
+const auditLog = [];
+/** Answers by training id, then by player id. */
+const attendances = new Map();
 const emailVerificationTokens = new Map();
 
 players.push({
@@ -760,6 +764,16 @@ function paginate(items, url) {
   };
 }
 
+/** Keeps only the events starting in [from, to), like the real API. */
+function inRange(items, url) {
+  const from = url.searchParams.get("from");
+  const to = url.searchParams.get("to");
+  return items.filter((item) => {
+    const start = new Date(item.startsAt);
+    return (!from || start >= new Date(from)) && (!to || start < new Date(to));
+  });
+}
+
 function findUser(id) {
   return users.find((u) => u.id === id) ?? null;
 }
@@ -799,6 +813,31 @@ function serializeTeam(t) {
       homeMatches: matches.filter((m) => m.homeTeamId === t.id).length,
     },
   };
+}
+
+/** What a coach, or another family, may see of a player in the team page. */
+function limitPlayer(p, user) {
+  const player = serializePlayer(p, true);
+  if (user.role === "COACH") return { ...player, payments: undefined };
+  const isOwn = user.role === "PARENT" ? p.parentIds.includes(user.id) : p.userId === user.id;
+  if (!["PARENT", "PLAYER"].includes(user.role) || isOwn) return player;
+  return {
+    ...player,
+    birthDate: null,
+    medicalExpiresAt: null,
+    user: player.user && { ...player.user, email: null, birthDate: null },
+    parents: [],
+    payments: [],
+  };
+}
+
+/** Deleting a profile also deletes its login. */
+function removeProfile(list, id) {
+  const idx = list.findIndex((item) => item.id === id);
+  if (idx < 0) return;
+  const [profile] = list.splice(idx, 1);
+  const userIdx = users.findIndex((u) => u.id === profile.userId);
+  if (userIdx >= 0) users.splice(userIdx, 1);
 }
 
 function serializePlayer(p, includePayments = false) {
@@ -885,6 +924,45 @@ function serializeTraining(tr) {
   };
 }
 
+function trainingFor(tr, user) {
+  const training = serializeTraining(tr);
+  const answers = attendances.get(tr.id) ?? new Map();
+  if (user.role === "PARENT") return training;
+  if (user.role === "PLAYER") {
+    const own = players.find((p) => p.userId === user.id);
+    return { ...training, myAttendance: answers.get(own?.id) ?? null };
+  }
+  const present = [...answers.values()].filter((status) => status === "PRESENT").length;
+  const pending = players.filter((p) => p.teamId === tr.teamId && !answers.has(p.id)).length;
+  return { ...training, attendance: { present, absent: answers.size - present, pending } };
+}
+
+function trainingNotice(tr) {
+  const when = new Date(tr.startsAt).toLocaleString("it-IT", {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    hour: "2-digit",
+    minute: "2-digit",
+    timeZone: "Europe/Rome",
+  });
+  return {
+    title: `Nuovo allenamento: ${tr.title}`,
+    body: `${when}, ${tr.location}. Indica nel calendario se sarai presente o assente.`,
+  };
+}
+
+/** Training notices reach only the players and coaches of that team. */
+function receivesNotice(n, user) {
+  if (n.userId) return n.userId === user.id;
+  if (!n.trainingId) return true;
+  const teamId = trainings.find((t) => t.id === n.trainingId)?.teamId;
+  return (
+    players.some((p) => p.userId === user.id && p.teamId === teamId) ||
+    coaches.some((c) => c.userId === user.id && c.teamIds.includes(teamId))
+  );
+}
+
 function serializeMatch(m) {
   const t = findTeam(m.homeTeamId);
   return {
@@ -907,7 +985,6 @@ function serializeDocument(doc) {
     id: doc.id,
     name: doc.name,
     mimeType: doc.mimeType,
-    storageKey: doc.storageKey,
     audience: doc.audience,
     createdAt: doc.createdAt,
     uploadedBy: u
@@ -1308,6 +1385,30 @@ const server = http.createServer(async (req, res) => {
   const user = authenticate(req);
   if (!user) return sendJson(res, 401, { message: "Non autorizzato." }, origin);
 
+  // Audit log
+  if (method !== "GET") {
+    const entry = {
+      id: `audit-${randomUUID()}`,
+      organizationId: resolveOrgId(user, req),
+      userId: user.id,
+      userName: `${user.firstName} ${user.lastName}`.trim(),
+      role: user.role,
+      method,
+      path: `/api/v1${path}`,
+      createdAt: new Date().toISOString(),
+    };
+    res.on("finish", () => {
+      if (res.statusCode < 400) auditLog.unshift(entry);
+    });
+  }
+  if (path === "/audit-log" && method === "GET") {
+    if (!["SUPER_ADMIN", "DIRECTOR"].includes(user.role)) {
+      return sendJson(res, 403, { message: "Operazione non consentita." }, origin);
+    }
+    const orgId = resolveOrgId(user, req);
+    return sendJson(res, 200, paginate(auditLog.filter((entry) => entry.organizationId === orgId), url), origin);
+  }
+
   if (path === "/auth/me" && method === "GET") {
     const org = user.organizationId ? findOrg(user.organizationId) : null;
     return sendJson(
@@ -1400,10 +1501,14 @@ const server = http.createServer(async (req, res) => {
       );
     }
 
-    const ownPlayerIds =
-      user.role === "PARENT"
-        ? players.filter((p) => p.parentIds.includes(user.id)).map((p) => p.id)
-        : players.filter((p) => p.userId === user.id).map((p) => p.id);
+    const ownPlayers = players.filter((p) =>
+      user.role === "PARENT" ? p.parentIds.includes(user.id) : p.userId === user.id,
+    );
+    const ownPlayerIds = ownPlayers.map((p) => p.id);
+    const ownTeamIds = ownPlayers.map((p) => p.teamId).filter(Boolean);
+    const isUpcoming = (event) => new Date(event.startsAt) >= new Date();
+    const ownTrainings = orgTrainings.filter((t) => ownTeamIds.includes(t.teamId) && isUpcoming(t)).slice(0, 8);
+    const ownMatches = orgMatches.filter((m) => ownTeamIds.includes(m.homeTeamId) && isUpcoming(m)).slice(0, 8);
     const ownPayments = orgPayments.filter((p) => ownPlayerIds.includes(p.playerId));
     return sendJson(
       res,
@@ -1411,12 +1516,12 @@ const server = http.createServer(async (req, res) => {
       {
         role: user.role,
         totals: {
-          trainings: orgTrainings.length,
-          matches: orgMatches.length,
+          trainings: ownTrainings.length,
+          matches: ownMatches.length,
           payments: ownPayments.length,
         },
-        trainings: orgTrainings.slice(0, 5),
-        matches: orgMatches.slice(0, 5),
+        trainings: ownTrainings,
+        matches: ownMatches,
         payments: ownPayments.filter((p) => p.status !== "PAID"),
       },
       origin,
@@ -1560,16 +1665,7 @@ const server = http.createServer(async (req, res) => {
         organization: { name: org?.name ?? "", slug: org?.slug ?? "" },
         players: players
           .filter((p) => p.teamId === team.id)
-          .map((p) =>
-            serializePlayer(
-              p,
-              user.role === "PARENT"
-                ? p.parentIds.includes(user.id)
-                : user.role === "PLAYER"
-                  ? p.userId === user.id
-                  : true,
-            ),
-          ),
+          .map((p) => limitPlayer(p, user)),
         coaches: coaches
           .filter((c) => c.teamIds.includes(team.id))
           .map((c) => ({ coach: serializeCoach(c) })),
@@ -1657,6 +1753,52 @@ const server = http.createServer(async (req, res) => {
     players.push(player);
     return sendJson(res, 201, serializePlayer(player), origin);
   }
+  const isManager = user.role === "DIRECTOR" || user.role === "SUPER_ADMIN";
+  if (path === "/players/parents" && method === "GET" && isManager) {
+    const orgId = resolveOrgId(user, req);
+    return sendJson(
+      res,
+      200,
+      users.filter((u) => u.role === "PARENT" && u.organizationId === orgId).map(safeUser),
+      origin,
+    );
+  }
+  const parentsMatch = path.match(/^\/players\/([^/]+)\/parents(?:\/([^/]+))?$/);
+  if (parentsMatch && isManager) {
+    const player = players.find((p) => p.id === parentsMatch[1]);
+    if (!player) return sendJson(res, 404, { message: "Giocatore non trovato." }, origin);
+    if (method === "DELETE") {
+      player.parentIds = player.parentIds.filter((id) => id !== parentsMatch[2]);
+      return sendJson(res, 200, { success: true }, origin);
+    }
+    if (method === "POST") {
+      const body = await readBody(req);
+      let parentId = body.parentId;
+      if (!parentId) {
+        const username = String(body.username ?? "").trim().toLowerCase();
+        if (users.some((u) => u.username?.toLowerCase() === username)) {
+          return sendJson(res, 409, { message: "Questo username è già in uso." }, origin);
+        }
+        parentId = `u-${randomUUID()}`;
+        users.push({
+          id: parentId,
+          organizationId: player.organizationId,
+          username,
+          email: null,
+          password: String(body.password ?? ""),
+          firstName: String(body.firstName ?? ""),
+          lastName: String(body.lastName ?? ""),
+          birthDate: null,
+          role: "PARENT",
+          isActive: true,
+          emailVerifiedAt: null,
+          mustCompleteOnboarding: true,
+        });
+      }
+      if (!player.parentIds.includes(parentId)) player.parentIds.push(parentId);
+      return sendJson(res, 201, { id: parentId }, origin);
+    }
+  }
   const playerIdMatch = path.match(/^\/players\/([^/]+)$/);
   if (playerIdMatch && method === "GET") {
     const player = players.find((p) => p.id === playerIdMatch[1]);
@@ -1667,7 +1809,7 @@ const server = http.createServer(async (req, res) => {
     if (user.role === "PARENT" && !player.parentIds.includes(user.id)) {
       return sendJson(res, 403, { message: "Puoi visualizzare solo i profili dei tuoi figli." }, origin);
     }
-    return sendJson(res, 200, serializePlayer(player, true), origin);
+    return sendJson(res, 200, limitPlayer(player, user), origin);
   }
   if (playerIdMatch && method === "PATCH") {
     const player = players.find((p) => p.id === playerIdMatch[1]);
@@ -1683,8 +1825,7 @@ const server = http.createServer(async (req, res) => {
     return sendJson(res, 200, serializePlayer(player), origin);
   }
   if (playerIdMatch && method === "DELETE") {
-    const idx = players.findIndex((p) => p.id === playerIdMatch[1]);
-    if (idx >= 0) players.splice(idx, 1);
+    removeProfile(players, playerIdMatch[1]);
     return sendJson(res, 200, { deleted: true }, origin);
   }
 
@@ -1753,8 +1894,7 @@ const server = http.createServer(async (req, res) => {
     return sendJson(res, 200, serializeCoach(coach), origin);
   }
   if (coachIdMatch && method === "DELETE") {
-    const idx = coaches.findIndex((c) => c.id === coachIdMatch[1]);
-    if (idx >= 0) coaches.splice(idx, 1);
+    removeProfile(coaches, coachIdMatch[1]);
     return sendJson(res, 200, { deleted: true }, origin);
   }
 
@@ -1771,8 +1911,8 @@ const server = http.createServer(async (req, res) => {
     }
     list = list
       .sort((a, b) => new Date(a.startsAt) - new Date(b.startsAt))
-      .map(serializeTraining);
-    return sendJson(res, 200, paginate(list, url), origin);
+      .map((t) => trainingFor(t, user));
+    return sendJson(res, 200, paginate(inRange(list, url), url), origin);
   }
   if (path === "/trainings" && method === "POST") {
     const body = await readBody(req);
@@ -1790,7 +1930,69 @@ const server = http.createServer(async (req, res) => {
       notes: body.notes ?? null,
     };
     trainings.push(tr);
+    if (new Date(tr.startsAt) > new Date()) {
+      notifications.unshift({
+        id: `notification-${randomUUID()}`,
+        organizationId: tr.organizationId,
+        userId: null,
+        trainingId: tr.id,
+        type: "TRAINING",
+        ...trainingNotice(tr),
+        createdAt: new Date().toISOString(),
+      });
+    }
     return sendJson(res, 201, serializeTraining(tr), origin);
+  }
+  const ownPlayer = user.role === "PLAYER" ? players.find((p) => p.userId === user.id) : null;
+  if (path === "/trainings/pending-attendance" && method === "GET" && user.role === "PLAYER") {
+    const pending = trainings
+      .filter(
+        (t) =>
+          ownPlayer?.teamId === t.teamId &&
+          new Date(t.startsAt) > new Date() &&
+          !attendances.get(t.id)?.has(ownPlayer.id),
+      )
+      .sort((a, b) => new Date(a.startsAt) - new Date(b.startsAt))
+      .map(serializeTraining);
+    return sendJson(res, 200, pending, origin);
+  }
+  const attendanceMatch = path.match(/^\/trainings\/([^/]+)\/attendance$/);
+  if (attendanceMatch) {
+    const tr = trainings.find((t) => t.id === attendanceMatch[1] && t.organizationId === resolveOrgId(user, req));
+    if (!tr) return sendJson(res, 404, { message: "Allenamento non trovato." }, origin);
+    const answers = attendances.get(tr.id) ?? new Map();
+    if (method === "GET" && !["PLAYER", "PARENT"].includes(user.role)) {
+      const team = players.filter((p) => p.teamId === tr.teamId || answers.has(p.id));
+      return sendJson(
+        res,
+        200,
+        team.map((p) => {
+          const account = findUser(p.userId);
+          return {
+            id: p.id,
+            jerseyNumber: p.jerseyNumber ?? null,
+            name: account ? `${account.firstName} ${account.lastName}`.trim() : "",
+            status: answers.get(p.id) ?? null,
+          };
+        }),
+        origin,
+      );
+    }
+    if (method !== "PUT" || !ownPlayer) return sendJson(res, 403, { message: "Operazione non consentita." }, origin);
+    if (ownPlayer.teamId !== tr.teamId) return sendJson(res, 404, { message: "Allenamento non trovato." }, origin);
+    if (new Date(tr.startsAt) <= new Date()) {
+      return sendJson(
+        res,
+        400,
+        { message: "L'allenamento è già iniziato: non puoi più cambiare la risposta." },
+        origin,
+      );
+    }
+    const { status } = await readBody(req);
+    if (!["PRESENT", "ABSENT"].includes(status)) return sendJson(res, 400, { message: "Risposta non valida." }, origin);
+    answers.set(ownPlayer.id, status);
+    attendances.set(tr.id, answers);
+    return sendJson(res, 200, { trainingId: tr.id, playerId: ownPlayer.id, status }, origin);
   }
   const trIdMatch = path.match(/^\/trainings\/([^/]+)$/);
   if (trIdMatch && method === "PATCH") {
@@ -1802,17 +2004,25 @@ const server = http.createServer(async (req, res) => {
     if (new Date(nextEnd) <= new Date(nextStart)) {
       return sendJson(res, 400, { message: "Training end time must be after start time." }, origin);
     }
+    if (nextStart !== tr.startsAt || nextEnd !== tr.endsAt || (body.teamId && body.teamId !== tr.teamId)) {
+      attendances.delete(tr.id);
+    }
     tr.startsAt = nextStart;
     tr.endsAt = nextEnd;
     if (body.teamId) tr.teamId = body.teamId;
     if (body.title !== undefined) tr.title = body.title;
     if (body.location !== undefined) tr.location = body.location;
     if ("notes" in body) tr.notes = body.notes || null;
+    const notice = notifications.find((n) => n.trainingId === tr.id);
+    if (notice) Object.assign(notice, trainingNotice(tr));
     return sendJson(res, 200, serializeTraining(tr), origin);
   }
   if (trIdMatch && method === "DELETE") {
     const idx = trainings.findIndex((t) => t.id === trIdMatch[1]);
     if (idx >= 0) trainings.splice(idx, 1);
+    const noticeIdx = notifications.findIndex((n) => n.trainingId === trIdMatch[1]);
+    if (noticeIdx >= 0) notifications.splice(noticeIdx, 1);
+    attendances.delete(trIdMatch[1]);
     return sendJson(res, 200, { deleted: true }, origin);
   }
 
@@ -1830,7 +2040,7 @@ const server = http.createServer(async (req, res) => {
     list = list
       .sort((a, b) => new Date(a.startsAt) - new Date(b.startsAt))
       .map(serializeMatch);
-    return sendJson(res, 200, paginate(list, url), origin);
+    return sendJson(res, 200, paginate(inRange(list, url), url), origin);
   }
   if (path === "/matches" && method === "POST") {
     const body = await readBody(req);
@@ -1955,6 +2165,39 @@ const server = http.createServer(async (req, res) => {
     return sendJson(res, 200, { deleted: true }, origin);
   }
 
+  // Notifications
+  if (path === "/notifications" && method === "GET") {
+    const orgId = resolveOrgId(user, req);
+    const seesAll = user.role === "SUPER_ADMIN" || user.role === "DIRECTOR";
+    return sendJson(
+      res,
+      200,
+      notifications.filter((n) => n.organizationId === orgId && (seesAll || receivesNotice(n, user))),
+      origin,
+    );
+  }
+  if (path === "/notifications" && method === "POST") {
+    const body = await readBody(req);
+    const notification = {
+      id: `notification-${randomUUID()}`,
+      organizationId: resolveOrgId(user, req),
+      userId: body.userId ?? null,
+      trainingId: null,
+      type: body.type ?? "INFO",
+      title: String(body.title ?? ""),
+      body: String(body.body ?? ""),
+      createdAt: new Date().toISOString(),
+    };
+    notifications.unshift(notification);
+    return sendJson(res, 201, notification, origin);
+  }
+  const notificationMatch = path.match(/^\/notifications\/([^/]+)$/);
+  if (notificationMatch && method === "DELETE") {
+    const idx = notifications.findIndex((n) => n.id === notificationMatch[1]);
+    if (idx >= 0) notifications.splice(idx, 1);
+    return sendJson(res, 200, { deleted: true }, origin);
+  }
+
   // Documents
   if (path === "/documents" && method === "GET") {
     const orgId = resolveOrgId(user, req);
@@ -1984,6 +2227,12 @@ const server = http.createServer(async (req, res) => {
     };
     documents.unshift(doc);
     return sendJson(res, 201, serializeDocument(doc), origin);
+  }
+  const docContentMatch = path.match(/^\/documents\/([^/]+)\/content$/);
+  if (docContentMatch && method === "GET") {
+    const doc = documents.find((d) => d.id === docContentMatch[1] && d.organizationId === resolveOrgId(user, req));
+    if (!doc) return sendJson(res, 404, { message: "Documento non trovato." }, origin);
+    return sendJson(res, 200, { name: doc.name, mimeType: doc.mimeType, storageKey: doc.storageKey }, origin);
   }
   const docIdMatch = path.match(/^\/documents\/([^/]+)$/);
   if (docIdMatch && method === "DELETE") {

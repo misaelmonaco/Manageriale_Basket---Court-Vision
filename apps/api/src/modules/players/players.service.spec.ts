@@ -4,6 +4,7 @@ import { Role } from "@prisma/client";
 import { PrismaService } from "../../prisma/prisma.service";
 import { RequestUser } from "../../shared/auth/request-user.type";
 import { PageQueryDto } from "../../shared/pagination/page-query.dto";
+import { DocumentStorageService } from "../../shared/storage/document-storage.service";
 import { TenantService } from "../../shared/tenant/tenant.service";
 import { PlayersRepository } from "./players.repository";
 import { PlayersService } from "./players.service";
@@ -29,7 +30,7 @@ function setup(playerRecord: { id: string; userId: string | null; parents: { par
   const config = {} as ConfigService;
 
   return {
-    service: new PlayersService(repository, tenant, prisma, config),
+    service: new PlayersService(repository, tenant, prisma, config, {} as DocumentStorageService),
     findMany,
     count,
     findOne,
@@ -84,7 +85,7 @@ describe("PlayersService PARENT & PLAYER visibility", () => {
     const repository = { countTenantTeams: jest.fn().mockResolvedValue(1) } as unknown as PlayersRepository;
     const tenant = { resolveForUserOrSlug: jest.fn().mockResolvedValue(ORG) } as unknown as TenantService;
     const config = { get: jest.fn().mockReturnValue(4) } as unknown as ConfigService;
-    const service = new PlayersService(repository, tenant, prisma, config);
+    const service = new PlayersService(repository, tenant, prisma, config, {} as DocumentStorageService);
 
     const dto = {
       username: "  Mario.Rossi ",

@@ -3,7 +3,7 @@ import { ApiBearerAuth, ApiTags } from "@nestjs/swagger";
 import { Role } from "@prisma/client";
 import { CurrentUser } from "../../shared/auth/current-user.decorator";
 import { RequestUser } from "../../shared/auth/request-user.type";
-import { PageQueryDto } from "../../shared/pagination/page-query.dto";
+import { DateRangeQueryDto } from "../../shared/pagination/date-range-query.dto";
 import { Roles } from "../../shared/rbac/roles.decorator";
 import { CreateMatchDto } from "./dto/create-match.dto";
 import { UpdateMatchDto } from "./dto/update-match.dto";
@@ -17,7 +17,7 @@ export class MatchesController {
 
   @Get()
   @Roles(Role.SUPER_ADMIN, Role.DIRECTOR, Role.COACH, Role.PLAYER, Role.PARENT)
-  findAll(@CurrentUser() user: RequestUser, @Query() query: PageQueryDto) {
+  findAll(@CurrentUser() user: RequestUser, @Query() query: DateRangeQueryDto) {
     return this.service.findAll(user, query);
   }
 

@@ -48,27 +48,23 @@ export class UnassignedRepository {
   }
 
   playerSvincolatiWhere(organizationId?: string): Prisma.PlayerWhereInput {
-    const base: Prisma.PlayerWhereInput[] = [
-      { assignmentStatus: ProfileAssignmentStatus.UNASSIGNED },
-      { organizationId: null },
-    ];
-
-    if (organizationId) base.push({ organizationId, teamId: null });
-    else base.push({ teamId: null });
-
-    return { OR: base };
+    const available: Prisma.PlayerWhereInput = {
+      OR: [{ assignmentStatus: ProfileAssignmentStatus.UNASSIGNED }, { teamId: null }],
+    };
+    return this.withinReach(organizationId, available);
   }
 
   coachSvincolatiWhere(organizationId?: string): Prisma.CoachWhereInput {
-    const base: Prisma.CoachWhereInput[] = [
-      { assignmentStatus: ProfileAssignmentStatus.UNASSIGNED },
-      { organizationId: null },
-    ];
+    const available: Prisma.CoachWhereInput = {
+      OR: [{ assignmentStatus: ProfileAssignmentStatus.UNASSIGNED }, { teams: { none: {} } }],
+    };
+    return this.withinReach(organizationId, available);
+  }
 
-    if (organizationId) base.push({ organizationId, teams: { none: {} } });
-    else base.push({ teams: { none: {} } });
-
-    return { OR: base };
+  /** A director sees who has no club yet and their own members, never those of another club. */
+  private withinReach<T extends object>(organizationId: string | undefined, available: T) {
+    if (!organizationId) return { OR: [{ organizationId: null }, available] };
+    return { OR: [{ organizationId: null }, { organizationId, ...available }] };
   }
 
   directorSvincolatiWhere(organizationId: string | undefined, currentUserId: string): Prisma.UserWhereInput {

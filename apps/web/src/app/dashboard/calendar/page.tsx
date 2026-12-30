@@ -1,8 +1,10 @@
 "use client";
 
-import { CalendarPlus, Pencil, Trash2, X } from "lucide-react";
+import { CalendarPlus, ChevronLeft, ChevronRight, Pencil, Trash2, X } from "lucide-react";
 import type React from "react";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { AttendanceButtons } from "@/components/attendance-buttons";
+import { type AttendanceCounts, AttendanceSummary } from "@/components/attendance-summary";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { PageHeader } from "@/components/page-header";
 import {
@@ -19,9 +21,10 @@ import { Input } from "@/components/ui/input";
 import {
   createResource,
   deleteResource,
-  listResource,
+  listAllResource,
   updateResource,
 } from "@/lib/api";
+import { ATTENDANCE_CHANGED, type AttendanceStatus } from "@/lib/attendance";
 import { readToken } from "@/lib/session";
 
 type Team = { id: string; name: string; season: string };
@@ -35,6 +38,10 @@ type Training = {
   location: string;
   notes: string | null;
   team: { name: string };
+  /** Only for players: their own answer. */
+  myAttendance?: AttendanceStatus | null;
+  /** Only for the staff. */
+  attendance?: AttendanceCounts;
 };
 type Match = {
   id: string;
@@ -75,6 +82,14 @@ const emptyForm = {
   awayScore: "",
 };
 
+function monthStart(date: Date) {
+  return new Date(date.getFullYear(), date.getMonth(), 1);
+}
+
+function addMonths(month: Date, amount: number) {
+  return new Date(month.getFullYear(), month.getMonth() + amount, 1);
+}
+
 function canEditCalendar() {
   return ["SUPER_ADMIN", "DIRECTOR", "COACH"].includes(readToken("role") ?? "");
 }
@@ -95,32 +110,46 @@ export default function CalendarPage() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [month, setMonth] = useState(() => monthStart(new Date()));
+  const latestLoad = useRef(0);
   const editable = canEditCalendar();
+  const monthLabel = month.toLocaleDateString("it-IT", {
+    month: "long",
+    year: "numeric",
+  });
 
-  async function load() {
-    setLoading(true);
+  const load = useCallback(async (quiet = false) => {
+    // Changing month quickly must not let an older answer overwrite a newer one.
+    const request = ++latestLoad.current;
+    const range = `from=${month.toISOString()}&to=${addMonths(month, 1).toISOString()}`;
+    if (!quiet) setLoading(true);
     setError(null);
     try {
-      const [trainingPage, matchPage] = await Promise.all([
-        listResource<Training>("/trainings?page=1&pageSize=100"),
-        listResource<Match>("/matches?page=1&pageSize=100"),
+      const [trainingItems, matchItems] = await Promise.all([
+        listAllResource<Training>(`/trainings?${range}`),
+        listAllResource<Match>(`/matches?${range}`),
       ]);
-      setTrainings(trainingPage.data);
-      setMatches(matchPage.data);
+      if (request !== latestLoad.current) return;
+      setTrainings(trainingItems);
+      setMatches(matchItems);
     } catch (loadError) {
+      if (request !== latestLoad.current) return;
       setError(
         loadError instanceof Error
           ? loadError.message
           : "Impossibile caricare il calendario.",
       );
     } finally {
-      setLoading(false);
+      if (request === latestLoad.current) setLoading(false);
     }
-  }
+  }, [month]);
 
   useEffect(() => {
     void load();
-  }, []);
+    const refresh = () => void load(true);
+    window.addEventListener(ATTENDANCE_CHANGED, refresh);
+    return () => window.removeEventListener(ATTENDANCE_CHANGED, refresh);
+  }, [load]);
 
   function cancelEdit() {
     setEditing(null);
@@ -201,7 +230,12 @@ export default function CalendarPage() {
             location: form.location,
             notes: form.notes || undefined,
           });
-          notify("Allenamento aggiunto al calendario.", "success");
+          notify(
+            startsAt > new Date().toISOString()
+              ? "Allenamento aggiunto: la squadra riceverà l'avviso."
+              : "Allenamento aggiunto al calendario.",
+            "success",
+          );
         }
       } else {
         const startsAt = new Date(form.startsAt).toISOString();
@@ -226,8 +260,11 @@ export default function CalendarPage() {
           notify("Partita aggiunta al calendario.", "success");
         }
       }
+      // Show the month of the saved event, or it would seem to have vanished.
+      const savedMonth = monthStart(new Date(form.startsAt));
       cancelEdit();
-      await load();
+      if (savedMonth.getTime() === month.getTime()) await load();
+      else setMonth(savedMonth);
     } catch (saveError) {
       const message =
         saveError instanceof Error
@@ -273,6 +310,7 @@ export default function CalendarPage() {
       when: `${isoDateTime(training.startsAt)} - ${isoDateTime(training.endsAt)}`,
       location: training.location,
       notes: training.notes ?? "",
+      training: training as Training | null,
       matchStatus: null as MatchStatus | null,
       score: null as string | null,
       deletePath: `/trainings/${training.id}`,
@@ -288,6 +326,7 @@ export default function CalendarPage() {
       when: isoDateTime(match.startsAt),
       location: match.location,
       notes: "",
+      training: null,
       matchStatus: match.status,
       score:
         match.homeScore !== null && match.awayScore !== null
@@ -514,6 +553,37 @@ export default function CalendarPage() {
           </form>
         </Card>
       )}
+      <div className="mb-4 flex items-center gap-2">
+        <Button
+          variant="outline"
+          size="icon"
+          aria-label="Mese precedente"
+          onClick={() => setMonth((current) => addMonths(current, -1))}
+        >
+          <ChevronLeft className="h-4 w-4" />
+        </Button>
+        <p
+          aria-live="polite"
+          className="min-w-36 text-center text-sm font-semibold capitalize"
+        >
+          {monthLabel}
+        </p>
+        <Button
+          variant="outline"
+          size="icon"
+          aria-label="Mese successivo"
+          onClick={() => setMonth((current) => addMonths(current, 1))}
+        >
+          <ChevronRight className="h-4 w-4" />
+        </Button>
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={() => setMonth(monthStart(new Date()))}
+        >
+          Oggi
+        </Button>
+      </div>
       {error && <p className="mb-4 text-sm text-primary">{error}</p>}
       {loading ? (
         <TableSkeleton rows={4} />
@@ -521,7 +591,7 @@ export default function CalendarPage() {
         <div className="grid gap-3">
           {events.length === 0 && (
             <Card className="p-6 text-sm text-muted-foreground">
-              Nessun evento in calendario
+              Nessun evento in questo mese
             </Card>
           )}
           {events.map((event) => (
@@ -550,7 +620,31 @@ export default function CalendarPage() {
                 {event.notes && (
                   <p className="text-xs text-muted-foreground">{event.notes}</p>
                 )}
+                {event.training?.attendance && (
+                  <AttendanceSummary
+                    trainingId={event.id}
+                    counts={event.training.attendance}
+                  />
+                )}
+                {event.training?.myAttendance !== undefined &&
+                  new Date(event.startsAt) <= new Date() && (
+                    <p className="text-sm">
+                      {event.training?.myAttendance === "PRESENT"
+                        ? "Hai risposto: presente"
+                        : event.training?.myAttendance === "ABSENT"
+                          ? "Hai risposto: assente"
+                          : "Non hai risposto"}
+                    </p>
+                  )}
               </div>
+              {event.training?.myAttendance !== undefined &&
+                new Date(event.startsAt) > new Date() && (
+                  <AttendanceButtons
+                    trainingId={event.id}
+                    title={event.title}
+                    value={event.training?.myAttendance}
+                  />
+                )}
               {editable && (
                 <div className="flex items-center gap-1">
                   <Button

@@ -36,6 +36,11 @@ enum NotificationType {
   DOCUMENT
 }
 
+enum AttendanceStatus {
+  PRESENT
+  ABSENT
+}
+
 enum DocumentAudience {
   DIRECTORS
   COACHES
@@ -85,6 +90,8 @@ model User {
   birthDate               DateTime?
   role                    Role
   isActive                Boolean                  @default(true)
+  /// Carried by access tokens: raising it ends every open session at once.
+  sessionVersion          Int                      @default(0)
   refreshTokens           RefreshToken[]
   emailVerificationTokens EmailVerificationToken[]
   passwordResetTokens     PasswordResetToken[]
@@ -174,6 +181,7 @@ model Player {
   team             Team?                   @relation(fields: [teamId], references: [id], onDelete: SetNull)
   parents          PlayerParent[]
   payments         Payment[]
+  attendances      TrainingAttendance[]
   organization     Organization?           @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   createdAt        DateTime                @default(now())
   updatedAt        DateTime                @updatedAt
@@ -226,20 +234,35 @@ model DirectorTeam {
 }
 
 model Training {
-  id             String       @id @default(uuid()) @db.Uuid
-  organizationId String       @db.Uuid
-  teamId         String       @db.Uuid
+  id             String               @id @default(uuid()) @db.Uuid
+  organizationId String               @db.Uuid
+  teamId         String               @db.Uuid
   title          String
   startsAt       DateTime
   endsAt         DateTime
   location       String
   notes          String?
-  team           Team         @relation(fields: [teamId], references: [id], onDelete: Cascade)
-  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  createdAt      DateTime     @default(now())
-  updatedAt      DateTime     @updatedAt
+  attendances    TrainingAttendance[]
+  notifications  Notification[]
+  team           Team                 @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  organization   Organization         @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  createdAt      DateTime             @default(now())
+  updatedAt      DateTime             @updatedAt
 
   @@index([organizationId, startsAt])
+}
+
+/// A player's own answer. No row means that the player has not answered yet.
+model TrainingAttendance {
+  trainingId  String           @db.Uuid
+  playerId    String           @db.Uuid
+  status      AttendanceStatus
+  respondedAt DateTime         @default(now())
+  training    Training         @relation(fields: [trainingId], references: [id], onDelete: Cascade)
+  player      Player           @relation(fields: [playerId], references: [id], onDelete: Cascade)
+
+  @@id([trainingId, playerId])
+  @@index([playerId])
 }
 
 model Match {
@@ -298,14 +321,32 @@ model Notification {
   id             String           @id @default(uuid()) @db.Uuid
   organizationId String           @db.Uuid
   userId         String?          @db.Uuid
+  /// Set on training notices: only the players and coaches of its team see them.
+  trainingId     String?          @db.Uuid
   type           NotificationType
   title          String
   body           String
   readAt         DateTime?
+  training       Training?        @relation(fields: [trainingId], references: [id], onDelete: Cascade)
   organization   Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   createdAt      DateTime         @default(now())
 
   @@index([organizationId, userId])
+  @@index([trainingId])
+}
+
+/// Who changed what. No foreign keys: entries must outlive the deleted records.
+model AuditLog {
+  id             String   @id @default(uuid()) @db.Uuid
+  organizationId String?  @db.Uuid
+  userId         String   @db.Uuid
+  role           Role
+  method         String
+  path           String
+  createdAt      DateTime @default(now())
+
+  @@index([organizationId, createdAt])
+  @@index([createdAt])
 }
 
 model Document {

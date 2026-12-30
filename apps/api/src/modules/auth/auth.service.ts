@@ -8,7 +8,7 @@ import {
   UnauthorizedException,
 } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
-import { JwtService } from "@nestjs/jwt";
+import { JwtService, JwtSignOptions } from "@nestjs/jwt";
 import { ProfileAssignmentStatus, Role, User } from "@prisma/client";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import * as bcrypt from "bcrypt";
@@ -24,11 +24,14 @@ import {
 import { CompleteOnboardingDto } from "./dto/complete-onboarding.dto";
 import { RegisterDto } from "./dto/register.dto";
 
+type TokenLifetime = NonNullable<JwtSignOptions["expiresIn"]>;
+
 type JwtPayload = {
   sub: string;
   organizationId: string | null;
   email: string | null;
   role: Role;
+  sessionVersion: number;
 };
 
 type OnboardingJwtPayload = {
@@ -339,6 +342,7 @@ export class AuthService {
           passwordHash,
           emailVerifiedAt: null,
           mustCompleteOnboarding: false,
+          sessionVersion: { increment: 1 },
         },
       });
       await tx.refreshToken.updateMany({
@@ -407,6 +411,10 @@ export class AuthService {
     await this.prisma.refreshToken.updateMany({
       where: { userId: payload.sub, revokedAt: null },
       data: { revokedAt: new Date() },
+    });
+    await this.prisma.user.updateMany({
+      where: { id: payload.sub },
+      data: { sessionVersion: { increment: 1 } },
     });
     return { success: true };
   }
@@ -537,7 +545,11 @@ export class AuthService {
         where: { id: candidate.userId },
         // Completing a reset proves control of the mailbox, so an account that
         // was still pending verification can be confirmed here too.
-        data: { passwordHash, emailVerifiedAt: candidate.user.emailVerifiedAt ?? new Date() },
+        data: {
+          passwordHash,
+          emailVerifiedAt: candidate.user.emailVerifiedAt ?? new Date(),
+          sessionVersion: { increment: 1 },
+        },
       }),
       // Burn every outstanding reset token and sign existing sessions out.
       this.prisma.passwordResetToken.updateMany({
@@ -623,7 +635,10 @@ export class AuthService {
 
     await this.prisma.user.update({
       where: { id: userId },
-      data: { passwordHash: await this.hashSecret(password) },
+      data: {
+        passwordHash: await this.hashSecret(password),
+        sessionVersion: { increment: 1 },
+      },
     });
 
     await this.prisma.refreshToken.updateMany({
@@ -667,7 +682,15 @@ export class AuthService {
 
     await this.prisma.user.update({
       where: { id: userId },
-      data: { passwordHash: await this.hashSecret(password) },
+      data: {
+        passwordHash: await this.hashSecret(password),
+        sessionVersion: { increment: 1 },
+      },
+    });
+    // Whoever knew the old password must not keep a working session.
+    await this.prisma.refreshToken.updateMany({
+      where: { userId, revokedAt: null },
+      data: { revokedAt: new Date() },
     });
 
     return { success: true };
@@ -686,15 +709,16 @@ export class AuthService {
       organizationId: user.organizationId,
       email: user.email,
       role: user.role,
+      sessionVersion: user.sessionVersion,
     };
 
     const accessToken = await this.jwt.signAsync(payload, {
       secret: this.config.getOrThrow<string>("JWT_ACCESS_SECRET"),
-      expiresIn: this.config.get<string>("JWT_ACCESS_TTL", "15m"),
+      expiresIn: this.config.get<TokenLifetime>("JWT_ACCESS_TTL", "15m"),
     });
     const refreshToken = await this.jwt.signAsync(payload, {
       secret: this.config.getOrThrow<string>("JWT_REFRESH_SECRET"),
-      expiresIn: this.config.get<string>("JWT_REFRESH_TTL", "30d"),
+      expiresIn: this.config.get<TokenLifetime>("JWT_REFRESH_TTL", "30d"),
       // Two sessions opened in the same second must not share a token.
       jwtid: randomUUID(),
     });

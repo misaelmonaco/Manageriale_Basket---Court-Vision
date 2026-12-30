@@ -47,19 +47,20 @@ flowchart LR
 
 - `Auth`: public self-registration (`DIRECTOR`, `PLAYER`, `COACH` — rejecting `SUPER_ADMIN` and `PARENT`), email-or-username login, first-access onboarding (`complete-onboarding`) for director-provisioned accounts, email verification, password reset, refresh-token rotation, logout, current user, and password updates
 - `Organizations`: tenant provisioning and branding for `SUPER_ADMIN` / `DIRECTOR`
+- `AuditLog`: `AuditLogInterceptor` records who changed what (route and record id, never the body); directors read it at `/dashboard/audit-log`, and entries older than `AUDIT_LOG_RETENTION_DAYS` (365) are deleted at startup and once a day
 - `Overview`: role-scoped dashboard summary aggregations (`SUPER_ADMIN`, `DIRECTOR`, `COACH`, `PLAYER`, `PARENT`)
 - `Teams`: team CRUD entry points with Prisma repository and row-level scoping
 - `Players`: player records, director-exclusive account provisioning (`username` + temporary password, nullable `email`), and parent links with Prisma repository
 - `Coaches`: coach records, director-exclusive account provisioning (`username` + temporary password, nullable `email`), and team assignments
 - `Unassigned`: svincolati workflow to assign self-registered players, coaches, and directors to an organization or team
-- `Trainings`: coach-managed team training schedules
+- `Trainings`: coach-managed team training schedules. Creating a future training publishes a notice for its team and emails the players in the background, one team at a time. Each player must answer present or absent before the start; moving the training or changing its team clears the answers
 - `Matches`: coach-managed fixtures and results
 - `Payments`: director-managed player receivables and scheduled reminders (`PaymentRemindersService`)
 - `Expenses`: director-managed operating costs
 - `Mail`: transport-agnostic sender (Resend HTTP or SMTP) with retries/idempotency, shared responsive HTML templates, and Svix-verified Resend webhooks
 - `Health`: liveness/readiness probes and `SUPER_ADMIN` mail diagnostics
 - `Notifications`: role-scoped club messages
-- `Documents`: tenant-scoped document metadata with audience visibility rules
+- `Documents`: tenant-scoped documents (up to 4 MB, stored in the database, or in a private S3-compatible bucket when the `DOCUMENTS_S3_*` variables are set) with audience visibility rules; lists never include the file content
 
 ## Tenant Isolation
 
@@ -102,10 +103,19 @@ GET    /api/v1/{teams,players,coaches,trainings,matches}/:id
 PATCH  /api/v1/{teams,players,coaches,trainings,matches,expenses}/:id
 DELETE /api/v1/{teams,players,coaches,trainings,matches,expenses}/:id
 
+GET    /api/v1/audit-log
+GET    /api/v1/trainings/pending-attendance
+GET    /api/v1/trainings/:id/attendance
+PUT    /api/v1/trainings/:id/attendance
+
 GET  /api/v1/unassigned
 GET  /api/v1/unassigned/{players,coaches,directors}
 POST /api/v1/unassigned/:profileId/assign-organization
 POST /api/v1/unassigned/:profileId/assign-team
+
+GET    /api/v1/players/parents
+POST   /api/v1/players/:id/parents
+DELETE /api/v1/players/:id/parents/:parentId
 
 GET    /api/v1/payments
 POST   /api/v1/payments
@@ -115,6 +125,7 @@ POST   /api/v1/notifications
 DELETE /api/v1/notifications/:id
 GET    /api/v1/documents
 POST   /api/v1/documents
+GET    /api/v1/documents/:id/content
 DELETE /api/v1/documents/:id
 POST   /api/v1/mail/webhooks/resend    (Svix HMAC signature)
 GET    /api/v1/health
@@ -153,6 +164,8 @@ POST   /api/v1/health/mail/test
 /dashboard/payments
 /dashboard/expenses
 /dashboard/documents
+/dashboard/notifications
+/dashboard/audit-log
 /dashboard/profile
 ```
 
@@ -180,7 +193,10 @@ Payment reminders run through `POST /payments/reminders/run`, authenticated with
 - User relations returned to clients go through `safeUserSelect`, never `user: true`, so `passwordHash` cannot leak
 - Public registration unconditionally rejects `SUPER_ADMIN` and `PARENT` (the first `SUPER_ADMIN` is only provisioned via `seed:super-admin`)
 - Onboarding JWTs (`purpose: "onboarding"`) are explicitly rejected by `JwtStrategy` on all authenticated routes
-- `RateLimitGuard` throttles the unauthenticated auth routes per IP (and per identifier/email on login/resend)
+- `RateLimitGuard` throttles the unauthenticated auth routes per IP (`cf-connecting-ip` first, `x-forwarded-for` as fallback) and, on login/resend/forgot-password, also per account whatever the IP
+- Families see teammates' names and numbers only; coaches never receive payments
+- Deleting a player or coach deletes their login; changing a password or logging out ends every session of the user at once, because `JwtStrategy` checks the account and its `sessionVersion` on each request
+- `/unassigned` shows a director the profiles without a club and those of their own club, never those of another one
 - CORS accepts `FRONTEND_URL`, `CORS_ORIGINS` and the subdomains of `CORS_ALLOWED_HOSTS` only
 - Swagger at `/docs` is disabled in production unless `SWAGGER_ENABLED=true`
 - Verification emails honour `EMAIL_VERIFICATION_COOLDOWN_MINUTES` on both login and resend
@@ -195,17 +211,16 @@ Payment reminders run through `POST /payments/reminders/run`, authenticated with
 - The first administrator is bootstrapped by `pnpm --filter @basket/api seed:super-admin` (or inside Render's start command), which is idempotent: it skips once a `SUPER_ADMIN` exists and never overwrites a password unless `SUPER_ADMIN_RESET=true`, so it can stay in the deploy pipeline
 - Recommended Render Start Command: `cd apps/api && npx prisma migrate deploy && node create-super-admin.cjs && node dist/main.js`
 - Migrations are applied with `pnpm --filter @basket/api prisma:deploy` (`prisma migrate deploy`); `prisma:migrate` is the development-only command and must never run against production
-- CI (`.github/workflows/ci.yml`) generates the Prisma client, type-checks, runs the API test suite and builds both apps
+- CI (`.github/workflows/ci.yml`) generates the Prisma client, lints, type-checks, runs the unit tests and the end-to-end tests against a PostgreSQL service, and builds both apps
 
 ## Testing
 
 `pnpm --filter @basket/api test` runs Jest over the units where a regression would be a security or correctness bug: tenant resolution, RBAC, rate limiting, env validation, auth registration/onboarding flows, payment ownership filters, payment reminder deduplication, mail retries/transport verification, Resend webhook Svix verification, training time bounds, and document deletion rules. They use hand-built fakes instead of a live database, so they need no running Postgres.
 
+`pnpm test:e2e` starts the real application against a migrated PostgreSQL database whose name must end with `_test`, because every row in it is deleted. It covers registration, tenant isolation, refresh rotation, documents, calendar ranges, training notices and attendance, parents, payments privacy, account deletion and the audit log.
+
 ## Production Hardening To Add Next
 
-- Audit logging for the update and delete endpoints
-- File storage adapter for documents
-- E2E tests covering the full auth and tenant-isolation flows against a real database
-- ESLint configuration: both `lint` scripts are declared but no config or dependency exists yet
+- Script to move the documents already stored in PostgreSQL to the external bucket
 - Refresh-token storage in httpOnly cookies if the deployment allows same-site frontend/API hosting
 - Shared (Redis) rate-limit store once the API runs on more than one instance

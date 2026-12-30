@@ -71,6 +71,11 @@ export class AllExceptionsFilter implements ExceptionFilter {
       return { status: HttpStatus.BAD_REQUEST, message: "Invalid query parameters.", error: "Bad Request" };
     }
 
+    // Raised by the body parser before any route runs.
+    if ((exception as { type?: string } | null)?.type === "entity.too.large") {
+      return { status: HttpStatus.PAYLOAD_TOO_LARGE, message: "Il contenuto inviato è troppo grande.", error: "Payload Too Large" };
+    }
+
     // Anything unrecognised is a bug: answer generically and log the stack.
     return { status: HttpStatus.INTERNAL_SERVER_ERROR, message: "Internal server error.", error: "Internal Server Error" };
   }

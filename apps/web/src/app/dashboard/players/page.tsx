@@ -151,6 +151,7 @@ export default function PlayersPage() {
         createAllowedRoles={["SUPER_ADMIN", "DIRECTOR"]}
         editAllowedRoles={["SUPER_ADMIN", "DIRECTOR", "COACH"]}
         deleteAllowedRoles={["SUPER_ADMIN", "DIRECTOR"]}
+        deleteDescription="Verranno eliminati anche il suo account di accesso, i pagamenti e i documenti che ha caricato. Questa operazione non può essere annullata."
         fields={[
           { name: "firstName", label: "Nome", required: true },
           { name: "lastName", label: "Cognome" },

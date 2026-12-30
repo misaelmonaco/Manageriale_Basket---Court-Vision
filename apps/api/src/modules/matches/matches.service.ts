@@ -2,7 +2,7 @@ import { ForbiddenException, Injectable } from "@nestjs/common";
 import { Prisma, Role } from "@prisma/client";
 import { PrismaService } from "../../prisma/prisma.service";
 import { RequestUser } from "../../shared/auth/request-user.type";
-import { PageQueryDto } from "../../shared/pagination/page-query.dto";
+import { DateRangeQueryDto, startsAtRange } from "../../shared/pagination/date-range-query.dto";
 import { TenantService } from "../../shared/tenant/tenant.service";
 import { CreateMatchDto } from "./dto/create-match.dto";
 import { UpdateMatchDto } from "./dto/update-match.dto";
@@ -11,9 +11,9 @@ import { UpdateMatchDto } from "./dto/update-match.dto";
 export class MatchesService {
   constructor(private readonly prisma: PrismaService, private readonly tenant: TenantService) {}
 
-  async findAll(user: RequestUser, query: PageQueryDto) {
+  async findAll(user: RequestUser, query: DateRangeQueryDto) {
     const organizationId = await this.tenant.resolveForUserOrSlug(user);
-    const where = this.visibilityWhere(user, organizationId);
+    const where = { ...this.visibilityWhere(user, organizationId), ...startsAtRange(query) };
     const [data, total] = await this.prisma.$transaction([
       this.prisma.match.findMany({ where, include: { homeTeam: true }, orderBy: { startsAt: "asc" }, skip: (query.page - 1) * query.pageSize, take: query.pageSize }),
       this.prisma.match.count({ where }),

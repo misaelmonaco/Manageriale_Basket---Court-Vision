@@ -12,8 +12,7 @@ export class OverviewService {
     if (!user.organizationId) throw new ForbiddenException("User is not attached to an organization.");
     if (user.role === Role.DIRECTOR) return this.directorOverview(user.organizationId);
     if (user.role === Role.COACH) return this.coachOverview(user.sub, user.organizationId);
-    if (user.role === Role.PLAYER) return this.playerOverview(user.sub, user.organizationId);
-    return this.playerOverview(user.sub, user.organizationId);
+    return this.familyOverview(user, user.organizationId);
   }
 
   private async superAdminOverview() {
@@ -123,33 +122,41 @@ export class OverviewService {
     return { role: Role.COACH, totals: { trainings: trainings.length, matches: matches.length }, trainings, matches };
   }
 
-  private async playerOverview(userId: string, organizationId: string) {
-    const player = await this.prisma.player.findUnique({ where: { userId } });
-    if (!player) return { role: Role.PLAYER, trainings: [], matches: [], payments: [] };
+  /** A player sees their own data, a parent the sum of all linked children. */
+  private async familyOverview(user: RequestUser, organizationId: string) {
+    const players = await this.prisma.player.findMany({
+      where: {
+        organizationId,
+        ...(user.role === Role.PARENT ? { parents: { some: { parentId: user.sub } } } : { userId: user.sub }),
+      },
+      select: { id: true, teamId: true },
+    });
+    const playerIds = players.map((player) => player.id);
+    // Without a team the list is empty and matches nothing: never fall back to
+    // the events of the whole organization.
+    const teamIds = players.map((player) => player.teamId).filter((id): id is string => Boolean(id));
 
     const now = new Date();
-    const teamFilter = player.teamId ? { teamId: player.teamId } : {};
-    const matchTeamFilter = player.teamId ? { homeTeamId: player.teamId } : {};
 
     const [trainings, matches, payments] = await this.prisma.$transaction([
       this.prisma.training.findMany({
-        where: { organizationId, startsAt: { gte: now }, ...teamFilter },
+        where: { organizationId, startsAt: { gte: now }, teamId: { in: teamIds } },
         include: { team: { select: { id: true, name: true, season: true } } },
         orderBy: { startsAt: "asc" },
         take: 8,
       }),
       this.prisma.match.findMany({
-        where: { organizationId, startsAt: { gte: now }, ...matchTeamFilter },
+        where: { organizationId, startsAt: { gte: now }, homeTeamId: { in: teamIds } },
         include: { homeTeam: { select: { id: true, name: true, season: true } } },
         orderBy: { startsAt: "asc" },
         take: 8,
       }),
       this.prisma.payment.findMany({
-        where: { organizationId, playerId: player.id, status: { in: [PaymentStatus.DUE, PaymentStatus.OVERDUE] } },
+        where: { organizationId, playerId: { in: playerIds }, status: { in: [PaymentStatus.DUE, PaymentStatus.OVERDUE] } },
         orderBy: { dueDate: "asc" },
       }),
     ]);
 
-    return { role: Role.PLAYER, totals: { trainings: trainings.length, matches: matches.length, payments: payments.length }, trainings, matches, payments };
+    return { role: user.role, totals: { trainings: trainings.length, matches: matches.length, payments: payments.length }, trainings, matches, payments };
   }
 }

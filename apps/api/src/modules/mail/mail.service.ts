@@ -8,6 +8,7 @@ export type MailCategory =
   | "password_reset"
   | "assignment"
   | "payment_reminder"
+  | "training"
   | "test";
 
 export type MailTag = { name: string; value: string };

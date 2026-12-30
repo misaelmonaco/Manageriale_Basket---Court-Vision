@@ -23,7 +23,20 @@ function setup() {
   const findPlayerTeamIds = jest.fn().mockResolvedValue([CHILD_TEAM]);
   const findMany = jest.fn().mockResolvedValue([{ id: CHILD_TEAM }]);
   const count = jest.fn().mockResolvedValue(1);
-  const findOne = jest.fn().mockResolvedValue({ id: CHILD_TEAM });
+  const teamPlayer = (id: string, userId: string, parentId: string) => ({
+    id,
+    userId,
+    jerseyNumber: 7,
+    birthDate: new Date("2010-01-01"),
+    medicalExpiresAt: new Date("2027-01-01"),
+    user: { id: userId, firstName: "Nome", lastName: "Cognome", email: `${userId}@example.com`, birthDate: null },
+    payments: [{ id: `payment-${id}` }],
+    parents: [{ parentId }].filter((link) => link.parentId === "parent-1"),
+  });
+  const findOne = jest.fn().mockResolvedValue({
+    id: CHILD_TEAM,
+    players: [teamPlayer("own", "player-user-1", "parent-1"), teamPlayer("mate", "player-user-2", "parent-2")],
+  });
 
   const repository = {
     findParentTeamIds,
@@ -95,6 +108,27 @@ describe("TeamsService PARENT & PLAYER visibility", () => {
     await service.findOne(userWith(Role.PLAYER, "player-user-1"), CHILD_TEAM);
 
     expect(findOne).toHaveBeenCalledWith(CHILD_TEAM, ORG, { playerUserId: "player-user-1" });
+  });
+
+  it.each([
+    [Role.PARENT, "parent-1"],
+    [Role.PLAYER, "player-user-1"],
+  ])("hides teammates' personal data from a %s", async (role, sub) => {
+    const { service } = setup();
+    const [own, mate] = (await service.findOne(userWith(role, sub), CHILD_TEAM)).players;
+
+    expect(own?.user?.email).toBe("player-user-1@example.com");
+    expect(own?.birthDate).toBeInstanceOf(Date);
+    expect(mate).toMatchObject({ birthDate: null, medicalExpiresAt: null, payments: [], user: { firstName: "Nome", email: null } });
+  });
+
+  it("hides payments from a COACH but not from a DIRECTOR", async () => {
+    const { service } = setup();
+    const coachView = await service.findOne(userWith(Role.COACH), CHILD_TEAM);
+    const directorView = await service.findOne(userWith(Role.DIRECTOR), CHILD_TEAM);
+
+    expect(coachView.players.every((player) => player.payments === undefined)).toBe(true);
+    expect(directorView.players[0]?.payments).toHaveLength(1);
   });
 
   it("rejects a PARENT or PLAYER trying to view another team", async () => {

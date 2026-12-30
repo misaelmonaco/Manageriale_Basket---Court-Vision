@@ -115,11 +115,13 @@ Questo comando crea o aggiorna le tabelle PostgreSQL in base allo schema in `app
 
 ### 4. Creare l'utente super admin
 
-Lo script disponibile crea un account amministratore iniziale:
+Lo script crea il primo amministratore con le credenziali scelte da te (password di almeno 12 caratteri). Se le variabili mancano, o se esiste gia' un super admin, non fa nulla:
 
 ```powershell
 cd apps/api
 $env:DATABASE_URL="postgresql://basket:basket@localhost:5432/basket?schema=public"
+$env:SUPER_ADMIN_EMAIL="<la tua email>"
+$env:SUPER_ADMIN_PASSWORD="<una password robusta>"
 node create-super-admin.cjs
 cd ../..
 ```
@@ -128,15 +130,12 @@ Su macOS/Linux:
 
 ```bash
 cd apps/api
-DATABASE_URL="postgresql://basket:basket@localhost:5432/basket?schema=public" node create-super-admin.cjs
+DATABASE_URL="postgresql://basket:basket@localhost:5432/basket?schema=public" \
+SUPER_ADMIN_EMAIL="<la tua email>" \
+SUPER_ADMIN_PASSWORD="<una password robusta>" \
+node create-super-admin.cjs
 cd ../..
 ```
-
-Credenziali create:
-
-- email: `admin@basket.local`
-- password: `Admin123!`
-- ruolo: `SUPER_ADMIN`
 
 ### 5. Avviare frontend e backend
 
@@ -165,7 +164,7 @@ La pagina di login e' disponibile su:
 http://localhost:3000/login
 ```
 
-Usare le credenziali del super admin create nello step precedente.
+Usare le credenziali del super admin scelte nello step precedente.
 
 ## URL utili
 
@@ -188,7 +187,7 @@ Servizi esposti:
 - `api`: `http://localhost:4000`
 - `postgres`: `localhost:5432`
 
-Nota: il servizio `api` usa `apps/api/.env.example` come `env_file`, dove `DATABASE_URL` punta a `postgres`. Questa configurazione e' corretta dentro la rete Docker Compose.
+Nota: il servizio `api` legge `apps/api/.env`. Dentro la rete Docker Compose `DATABASE_URL` deve puntare all'host `postgres`, non a `localhost`, e i due segreti JWT devono essere compilati.
 
 Per fermare i container:
 
@@ -222,7 +221,19 @@ Compila tutti i workspace tramite Turbo.
 pnpm lint
 ```
 
-Esegue i controlli lint configurati nei workspace.
+Esegue ESLint su API e web.
+
+```bash
+pnpm --filter @basket/api test
+```
+
+Esegue i test unitari, senza database.
+
+```bash
+pnpm test:e2e
+```
+
+Esegue i test completi su un PostgreSQL reale gia' migrato. **Cancella tutti i dati del database indicato in `DATABASE_URL`**, quindi accetta solo un database il cui nome finisce con `_test`.
 
 ```bash
 pnpm format
@@ -289,7 +300,7 @@ Moduli backend:
 - `payments`: pagamenti
 - `expenses`: spese
 - `notifications`: notifiche
-- `documents`: metadati documenti
+- `documents`: documenti con visibilita' per ruolo
 
 ### Frontend: `apps/web`
 
@@ -318,6 +329,8 @@ Route principali:
 /dashboard/payments
 /dashboard/expenses
 /dashboard/documents
+/dashboard/notifications
+/dashboard/audit-log
 ```
 
 ### Pacchetti condivisi

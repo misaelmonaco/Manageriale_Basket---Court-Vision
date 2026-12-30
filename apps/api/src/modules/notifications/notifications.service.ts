@@ -1,4 +1,5 @@
 import { ForbiddenException, Injectable } from "@nestjs/common";
+import { Prisma } from "@prisma/client";
 import { PrismaService } from "../../prisma/prisma.service";
 import { RequestUser } from "../../shared/auth/request-user.type";
 import { TenantService } from "../../shared/tenant/tenant.service";
@@ -10,8 +11,18 @@ export class NotificationsService {
 
   async findAll(user: RequestUser) {
     const organizationId = await this.tenant.resolveForUserOrSlug(user);
-    const userFilter = user.role === "DIRECTOR" || user.role === "SUPER_ADMIN" ? {} : { OR: [{ userId: user.sub }, { userId: null }] };
-    return this.prisma.notification.findMany({ where: { organizationId, ...userFilter }, orderBy: { createdAt: "desc" } });
+    const userFilter: Prisma.NotificationWhereInput =
+      user.role === "DIRECTOR" || user.role === "SUPER_ADMIN"
+        ? {}
+        : {
+            OR: [
+              { userId: user.sub },
+              { userId: null, trainingId: null },
+              { training: { team: { players: { some: { userId: user.sub } } } } },
+              { training: { team: { coaches: { some: { coach: { userId: user.sub } } } } } },
+            ],
+          };
+    return this.prisma.notification.findMany({ where: { organizationId, ...userFilter }, orderBy: { createdAt: "desc" }, take: 100 });
   }
 
   async create(user: RequestUser, dto: CreateNotificationDto) {

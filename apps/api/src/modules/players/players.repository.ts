@@ -93,10 +93,6 @@ export class PlayersRepository {
     });
   }
 
-  delete(id: string, organizationId: string) {
-    return this.prisma.player.delete({ where: { id, organizationId } });
-  }
-
   countTenantUsers(organizationId: string, userIds: string[]) {
     return this.prisma.user.count({ where: { organizationId, id: { in: userIds } } });
   }

@@ -3,7 +3,8 @@
 import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { PlayerParentsCard, type PlayerParent } from "@/components/player-parents-card";
 import { PageHeader } from "@/components/page-header";
 import { fromCents, isoDate } from "@/components/resource-manager";
 import { TableSkeleton } from "@/components/skeleton";
@@ -40,8 +41,9 @@ type PlayerDetail = {
   } | null;
   organization: { name: string; slug: string } | null;
   team: { id: string; name: string; category: string; season: string } | null;
-  parents: { parent: { firstName: string; lastName: string; email: string } }[];
-  payments: Payment[];
+  parents: PlayerParent[];
+  /** Missing for coaches, who have no access to payments. */
+  payments?: Payment[];
 };
 
 export default function PlayerDetailPage() {
@@ -50,27 +52,26 @@ export default function PlayerDetailPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    async function load() {
-      setLoading(true);
-      setError(null);
-      try {
-        setPlayer(
-          await apiFetch<PlayerDetail>(`/players/${params.id}`, clientAuth()),
-        );
-      } catch (loadError) {
-        setError(
-          loadError instanceof Error
-            ? loadError.message
-            : "Impossibile caricare il giocatore.",
-        );
-      } finally {
-        setLoading(false);
-      }
+  const load = useCallback(async () => {
+    setError(null);
+    try {
+      setPlayer(
+        await apiFetch<PlayerDetail>(`/players/${params.id}`, clientAuth()),
+      );
+    } catch (loadError) {
+      setError(
+        loadError instanceof Error
+          ? loadError.message
+          : "Impossibile caricare il giocatore.",
+      );
+    } finally {
+      setLoading(false);
     }
-
-    void load();
   }, [params.id]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
 
   if (loading) return <TableSkeleton />;
   if (error) return <p className="text-sm text-primary">{error}</p>;
@@ -165,30 +166,14 @@ export default function PlayerDetailPage() {
             )}
           </Card>
 
-          <Card className="p-4">
-            <h2 className="mb-4 text-base font-semibold">Genitori</h2>
-            <div className="space-y-2">
-              {player.parents.map((link, index) => (
-                <div
-                  key={index}
-                  className="rounded-md border border-border p-3 text-sm"
-                >
-                  <p className="font-medium">
-                    {link.parent.firstName} {link.parent.lastName}
-                  </p>
-                  <p className="text-muted-foreground">{link.parent.email}</p>
-                </div>
-              ))}
-              {player.parents.length === 0 && (
-                <p className="text-sm text-muted-foreground">
-                  Nessun genitore collegato
-                </p>
-              )}
-            </div>
-          </Card>
+          <PlayerParentsCard
+            playerId={player.id}
+            parents={player.parents}
+            onChanged={load}
+          />
         </div>
 
-        <Card className="overflow-hidden">
+        {player.payments && <Card className="overflow-hidden">
           <div className="border-b border-border p-4">
             <h2 className="text-base font-semibold">Pagamenti</h2>
           </div>
@@ -266,7 +251,7 @@ export default function PlayerDetailPage() {
               </tbody>
             </table>
           </div>
-        </Card>
+        </Card>}
       </div>
     </>
   );

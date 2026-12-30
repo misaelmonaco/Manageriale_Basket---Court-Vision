@@ -64,6 +64,7 @@ type ResourceManagerProps<TItem extends { id: string }> = {
   createAllowedRoles?: string[];
   editAllowedRoles?: string[];
   deleteAllowedRoles?: string[];
+  deleteDescription?: string;
   paginated?: boolean;
   pageSize?: number;
   transformItems?: (response: ApiPage<TItem> | TItem[]) => TItem[];
@@ -102,6 +103,7 @@ export function ResourceManager<TItem extends { id: string }>({
   createAllowedRoles,
   editAllowedRoles,
   deleteAllowedRoles,
+  deleteDescription = "Questa operazione non può essere annullata.",
   paginated = true,
   pageSize = 25,
   transformItems,
@@ -469,7 +471,7 @@ export function ResourceManager<TItem extends { id: string }>({
       <ConfirmDialog
         open={Boolean(pendingDelete)}
         title="Eliminare questo elemento?"
-        description="Questa operazione non può essere annullata."
+        description={deleteDescription}
         confirmLabel="Elimina"
         loading={deleting}
         onConfirm={() => void confirmRemove()}

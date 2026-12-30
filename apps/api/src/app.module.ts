@@ -1,6 +1,7 @@
 import { MiddlewareConsumer, Module, NestModule } from "@nestjs/common";
 import { ConfigModule } from "@nestjs/config";
-import { APP_GUARD } from "@nestjs/core";
+import { APP_GUARD, APP_INTERCEPTOR } from "@nestjs/core";
+import { AuditLogModule } from "./modules/audit-log/audit-log.module";
 import { AuthModule } from "./modules/auth/auth.module";
 import { CoachesModule } from "./modules/coaches/coaches.module";
 import { DocumentsModule } from "./modules/documents/documents.module";
@@ -18,6 +19,7 @@ import { TrainingsModule } from "./modules/trainings/trainings.module";
 import { UnassignedModule } from "./modules/unassigned/unassigned.module";
 import { PrismaModule } from "./prisma/prisma.module";
 import { validateEnv } from "./shared/config/env.validation";
+import { AuditLogInterceptor } from "./shared/logging/audit-log.interceptor";
 import { SharedModule } from "./shared/shared.module";
 import { JwtAuthGuard } from "./shared/guards/jwt-auth.guard";
 import { RolesGuard } from "./shared/guards/roles.guard";
@@ -43,18 +45,20 @@ import { TenantMiddleware } from "./shared/tenant/tenant.middleware";
     ExpensesModule,
     NotificationsModule,
     DocumentsModule,
-    UnassignedModule
+    UnassignedModule,
+    AuditLogModule
   ],
   providers: [
     // Registration order matters: unauthenticated floods are rejected before
     // the JWT and RBAC guards do any work.
     { provide: APP_GUARD, useClass: RateLimitGuard },
     { provide: APP_GUARD, useClass: JwtAuthGuard },
-    { provide: APP_GUARD, useClass: RolesGuard }
+    { provide: APP_GUARD, useClass: RolesGuard },
+    { provide: APP_INTERCEPTOR, useClass: AuditLogInterceptor }
   ]
 })
 export class AppModule implements NestModule {
   configure(consumer: MiddlewareConsumer) {
-    consumer.apply(TenantMiddleware).forRoutes("*");
+    consumer.apply(TenantMiddleware).forRoutes("{*splat}");
   }
 }

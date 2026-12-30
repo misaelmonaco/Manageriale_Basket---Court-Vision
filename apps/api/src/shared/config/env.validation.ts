@@ -67,6 +67,17 @@ export function validateEnv(config: Record<string, unknown>) {
     errors.push("CRON_SECRET must be at least 16 characters.");
   }
 
+  const bucketKeys = [
+    "DOCUMENTS_S3_ENDPOINT",
+    "DOCUMENTS_S3_BUCKET",
+    "DOCUMENTS_S3_ACCESS_KEY_ID",
+    "DOCUMENTS_S3_SECRET_ACCESS_KEY",
+  ];
+  const missingBucketKeys = bucketKeys.filter((key) => !config[key]);
+  if (missingBucketKeys.length > 0 && missingBucketKeys.length < bucketKeys.length) {
+    errors.push(`${missingBucketKeys.join(", ")} missing: external document storage needs all of its settings.`);
+  }
+
   if (errors.length) {
     throw new Error(`Invalid environment configuration:\n- ${errors.join("\n- ")}`);
   }

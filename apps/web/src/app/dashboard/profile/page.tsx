@@ -9,6 +9,7 @@ import { useToast } from "@/components/toast-provider";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { clearSession, redirectToLogin } from "@/lib/session";
 import { apiFetch, clientAuth, updateOwnPassword } from "@/lib/api";
 
 type Profile = {
@@ -72,9 +73,14 @@ export default function ProfilePage() {
       setPassword("");
       setConfirmPassword("");
       const message =
-        "Password aggiornata. Effettua di nuovo l'accesso al prossimo login.";
+        "Password aggiornata. Accedi di nuovo con quella nuova.";
       setSuccess(message);
       notify(message, "success");
+      // Every session has just been closed, this one included.
+      setTimeout(() => {
+        clearSession();
+        redirectToLogin();
+      }, 2000);
     } catch (saveError) {
       const message =
         saveError instanceof Error

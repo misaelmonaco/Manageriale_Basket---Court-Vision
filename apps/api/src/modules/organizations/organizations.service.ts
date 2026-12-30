@@ -3,12 +3,16 @@ import { Prisma } from "@prisma/client";
 import { PrismaService } from "../../prisma/prisma.service";
 import { RequestUser } from "../../shared/auth/request-user.type";
 import { PageQueryDto } from "../../shared/pagination/page-query.dto";
+import { DocumentStorageService } from "../../shared/storage/document-storage.service";
 import { CreateOrganizationDto } from "./dto/create-organization.dto";
 import { UpdateOrganizationDto } from "./dto/update-organization.dto";
 
 @Injectable()
 export class OrganizationsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly storage: DocumentStorageService,
+  ) {}
 
   async findAll(query: PageQueryDto) {
     const [data, total] = await this.prisma.$transaction([
@@ -72,8 +76,11 @@ export class OrganizationsService {
     });
   }
 
-  remove(id: string) {
-    return this.prisma.organization.delete({ where: { id } });
+  async remove(id: string) {
+    const files = await this.storage.externalKeys({ organizationId: id });
+    const removed = await this.prisma.organization.delete({ where: { id } });
+    await this.storage.remove(files);
+    return removed;
   }
 
   private authorizedOrganizationId(user: RequestUser, requestedId: string) {

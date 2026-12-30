@@ -31,7 +31,6 @@ type DocumentItem = {
   id: string;
   name: string;
   mimeType: string;
-  storageKey: string;
   audience: DocumentAudience;
   createdAt: string;
   uploadedBy: {
@@ -82,13 +81,43 @@ function audienceLabel(audience: DocumentAudience) {
   return audiences.find((item) => item.value === audience)?.label ?? audience;
 }
 
-function DownloadButton({ document }: { document: DocumentItem }) {
+function DownloadButton({ document: item }: { document: DocumentItem }) {
+  const { notify } = useToast();
+  const [downloading, setDownloading] = useState(false);
+
+  // The list carries no file content: it is fetched only when requested.
+  async function download() {
+    setDownloading(true);
+    try {
+      const content = await apiFetch<{ name: string; storageKey: string }>(
+        `/documents/${item.id}/content`,
+        clientAuth(),
+      );
+      const link = window.document.createElement("a");
+      link.href = content.storageKey;
+      link.download = content.name;
+      link.click();
+    } catch (downloadError) {
+      notify(
+        downloadError instanceof Error
+          ? downloadError.message
+          : "Impossibile scaricare il documento.",
+        "error",
+      );
+    } finally {
+      setDownloading(false);
+    }
+  }
+
   return (
-    <Button variant="outline" size="sm" asChild>
-      <a href={document.storageKey} download={document.name}>
-        <Download className="mr-2 h-4 w-4" />
-        Scarica
-      </a>
+    <Button
+      variant="outline"
+      size="sm"
+      disabled={downloading}
+      onClick={() => void download()}
+    >
+      <Download className="mr-2 h-4 w-4" />
+      {downloading ? "Scaricamento..." : "Scarica"}
     </Button>
   );
 }

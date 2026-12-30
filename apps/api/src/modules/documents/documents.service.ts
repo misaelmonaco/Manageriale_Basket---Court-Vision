@@ -2,29 +2,62 @@ import { ForbiddenException, Injectable, NotFoundException } from "@nestjs/commo
 import { DocumentAudience, Prisma, Role } from "@prisma/client";
 import { PrismaService } from "../../prisma/prisma.service";
 import { RequestUser } from "../../shared/auth/request-user.type";
+import { DocumentStorageService } from "../../shared/storage/document-storage.service";
 import { TenantService } from "../../shared/tenant/tenant.service";
 import { CreateDocumentDto } from "./dto/create-document.dto";
 
+/** Everything but `storageKey`, which holds the whole file. */
+const documentSummarySelect = {
+  id: true,
+  organizationId: true,
+  name: true,
+  mimeType: true,
+  audience: true,
+  uploadedById: true,
+  createdAt: true,
+  uploadedBy: { select: { id: true, firstName: true, lastName: true, email: true, role: true } },
+} satisfies Prisma.DocumentSelect;
+
 @Injectable()
 export class DocumentsService {
-  constructor(private readonly prisma: PrismaService, private readonly tenant: TenantService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly tenant: TenantService,
+    private readonly storage: DocumentStorageService,
+  ) {}
 
   async findAll(user: RequestUser) {
     const organizationId = await this.tenant.resolveForUserOrSlug(user);
     return this.prisma.document.findMany({
       where: this.visibleWhere(user, organizationId),
-      include: { uploadedBy: { select: { id: true, firstName: true, lastName: true, email: true, role: true } } },
+      select: documentSummarySelect,
       orderBy: { createdAt: "desc" }
     });
+  }
+
+  async findContent(user: RequestUser, id: string) {
+    const organizationId = await this.tenant.resolveForUserOrSlug(user);
+    const document = await this.prisma.document.findFirst({
+      where: { AND: [{ id }, this.visibleWhere(user, organizationId)] },
+      select: { name: true, mimeType: true, storageKey: true }
+    });
+    if (!document) throw new NotFoundException("Document not found.");
+    return { ...document, storageKey: await this.storage.load(document.storageKey, document.mimeType) };
   }
 
   async create(user: RequestUser, dto: CreateDocumentDto) {
     const organizationId = await this.tenant.resolveForUserOrSlug(user);
     const audience = this.resolveAudience(user, dto.audience);
-    return this.prisma.document.create({
-      data: { ...dto, audience, uploadedById: user.sub, organizationId },
-      include: { uploadedBy: { select: { id: true, firstName: true, lastName: true, email: true, role: true } } }
-    });
+    const storageKey = await this.storage.save(organizationId, dto.storageKey, dto.mimeType);
+    try {
+      return await this.prisma.document.create({
+        data: { ...dto, storageKey, audience, uploadedById: user.sub, organizationId },
+        select: documentSummarySelect
+      });
+    } catch (error) {
+      await this.storage.remove([storageKey]);
+      throw error;
+    }
   }
 
   /**
@@ -44,7 +77,12 @@ export class DocumentsService {
       throw new ForbiddenException("You can only delete documents you uploaded.");
     }
 
-    return this.prisma.document.delete({ where: { id: document.id } });
+    const { storageKey } = await this.prisma.document.delete({
+      where: { id: document.id },
+      select: { storageKey: true },
+    });
+    await this.storage.remove([storageKey]);
+    return { id: document.id };
   }
 
   private resolveAudience(user: RequestUser, audience?: DocumentAudience) {

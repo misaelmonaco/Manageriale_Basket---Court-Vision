@@ -4,6 +4,7 @@ import { Role } from "@prisma/client";
 import * as bcrypt from "bcrypt";
 import { PrismaService } from "../../prisma/prisma.service";
 import { RequestUser } from "../../shared/auth/request-user.type";
+import { DocumentStorageService } from "../../shared/storage/document-storage.service";
 import { TenantService } from "../../shared/tenant/tenant.service";
 import { CreateCoachDto } from "./dto/create-coach.dto";
 import { UpdateCoachDto } from "./dto/update-coach.dto";
@@ -23,7 +24,8 @@ export class CoachesService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly tenant: TenantService,
-    private readonly config: ConfigService
+    private readonly config: ConfigService,
+    private readonly storage: DocumentStorageService,
   ) {}
 
   async findAll(user: RequestUser) {
@@ -101,7 +103,16 @@ export class CoachesService {
 
   async remove(user: RequestUser, id: string) {
     const organizationId = await this.tenant.resolveForUserOrSlug(user);
-    return this.prisma.coach.delete({ where: { id, organizationId } });
+    // Their documents go with the login: the files kept outside the database too.
+    const files = await this.storage.externalKeys({ organizationId, uploadedBy: { coach: { id } } });
+    const removed = await this.prisma.$transaction(async (tx) => {
+      const coach = await tx.coach.delete({ where: { id, organizationId } });
+      // The login goes with the profile, but only if it is a coach account.
+      await tx.user.deleteMany({ where: { id: coach.userId, organizationId, role: Role.COACH } });
+      return { id: coach.id };
+    });
+    await this.storage.remove(files);
+    return removed;
   }
 
   private async assertUserInTenant(organizationId: string, userId: string) {

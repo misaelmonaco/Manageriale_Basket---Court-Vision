@@ -3,13 +3,13 @@ import { Reflector } from "@nestjs/core";
 import { RateLimitGuard } from "./rate-limit.guard";
 import { RateLimitOptions } from "./rate-limit.decorator";
 
-type RequestOverrides = { ip?: string; forwardedFor?: string; body?: unknown };
+type RequestOverrides = { ip?: string; forwardedFor?: string; cloudflareIp?: string; body?: unknown };
 
-function contextFor({ ip = "1.1.1.1", forwardedFor, body = {} }: RequestOverrides = {}) {
+function contextFor({ ip = "1.1.1.1", forwardedFor, cloudflareIp, body = {} }: RequestOverrides = {}) {
   const request = {
     ip,
     body,
-    header: (name: string) => (name === "x-forwarded-for" ? forwardedFor : undefined),
+    header: (name: string) => ({ "x-forwarded-for": forwardedFor, "cf-connecting-ip": cloudflareIp })[name],
   };
 
   return {
@@ -72,6 +72,21 @@ describe("RateLimitGuard", () => {
     expect(guard.canActivate(contextFor(spoofed))).toBe(true);
     // Same real client, a different forged tail: it must land in the same bucket.
     expect(() => guard.canActivate(contextFor({ ip: "9.9.9.9", forwardedFor: "5.5.5.5, 7.7.7.7" }))).toThrow(HttpException);
+  });
+
+  it("ignores a forged x-forwarded-for behind Cloudflare", () => {
+    const guard = guardWith({ limit: 1, windowSeconds: 60 });
+
+    expect(guard.canActivate(contextFor({ cloudflareIp: "3.3.3.3", forwardedFor: "10.0.0.1" }))).toBe(true);
+    expect(() => guard.canActivate(contextFor({ cloudflareIp: "3.3.3.3", forwardedFor: "10.0.0.2" }))).toThrow(HttpException);
+  });
+
+  it("limits attempts on one account even when the address keeps changing", () => {
+    const guard = guardWith({ limit: 1, windowSeconds: 60, perEmail: true });
+    const attempt = (n: number) => guard.canActivate(contextFor({ ip: `1.1.1.${n}`, body: { email: "a@example.com" } }));
+
+    for (let n = 1; n <= 5; n += 1) expect(attempt(n)).toBe(true);
+    expect(() => attempt(6)).toThrow(HttpException);
   });
 
   it("separates buckets by email so one address cannot be hammered from many IPs", () => {

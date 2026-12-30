@@ -142,6 +142,19 @@ export function listResource<T>(path: string) {
   return apiFetch<ApiPage<T>>(path, clientAuth());
 }
 
+/** Reads every page of a list. Meant for sets with a natural bound, like a month. */
+export async function listAllResource<T>(path: string) {
+  const separator = path.includes("?") ? "&" : "?";
+  const items: T[] = [];
+  for (let page = 1; ; page += 1) {
+    const response = await listResource<T>(
+      `${path}${separator}page=${page}&pageSize=100`,
+    );
+    items.push(...response.data);
+    if (response.data.length === 0 || items.length >= response.total) return items;
+  }
+}
+
 export function listArrayResource<T>(path: string) {
   return apiFetch<T[]>(path, clientAuth());
 }

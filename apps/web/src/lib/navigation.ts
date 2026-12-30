@@ -1,8 +1,10 @@
 import type { Role } from "@basket/contracts";
 import {
+  Bell,
   CalendarDays,
   CreditCard,
   FileText,
+  History,
   Home,
   Palette,
   ReceiptText,
@@ -92,6 +94,18 @@ export const navigation = [
     label: "Documenti",
     icon: FileText,
     roles: ["SUPER_ADMIN", "DIRECTOR", "COACH", "PLAYER", "PARENT"],
+  },
+  {
+    href: "/dashboard/notifications",
+    label: "Notifiche",
+    icon: Bell,
+    roles: ["SUPER_ADMIN", "DIRECTOR", "COACH", "PLAYER", "PARENT"],
+  },
+  {
+    href: "/dashboard/audit-log",
+    label: "Registro",
+    icon: History,
+    roles: ["SUPER_ADMIN", "DIRECTOR"],
   },
   {
     href: "/dashboard/profile",

@@ -19,6 +19,12 @@ export class DocumentsController {
     return this.service.findAll(user);
   }
 
+  @Get(":id/content")
+  @Roles(Role.SUPER_ADMIN, Role.DIRECTOR, Role.COACH, Role.PLAYER, Role.PARENT)
+  findContent(@CurrentUser() user: RequestUser, @Param("id") id: string) {
+    return this.service.findContent(user, id);
+  }
+
   @Post()
   @Roles(Role.SUPER_ADMIN, Role.DIRECTOR, Role.PLAYER)
   create(@CurrentUser() user: RequestUser, @Body() dto: CreateDocumentDto) {

@@ -3,6 +3,13 @@ import { Reflector } from "@nestjs/core";
 import { Request } from "express";
 import { RATE_LIMIT_KEY, RateLimitOptions } from "./rate-limit.decorator";
 
+/**
+ * An account also has its own budget, shared by every address, so changing IP
+ * does not give unlimited attempts. It is wider than the per-address one to
+ * make locking somebody else out harder.
+ */
+const ACCOUNT_LIMIT_MULTIPLIER = 5;
+
 type Bucket = { count: number; expiresAt: number };
 
 /**
@@ -25,44 +32,48 @@ export class RateLimitGuard implements CanActivate {
     if (!options) return true;
 
     const request = context.switchToHttp().getRequest<Request>();
-    const key = this.bucketKey(context, request, options);
+    const route = `${context.getClass().name}.${context.getHandler().name}`;
+    const account = options.perEmail ? this.accountOf(request) : undefined;
     const now = Date.now();
     this.sweep(now);
 
+    this.consume([route, "ip", this.clientIp(request), account ?? ""].join("|"), options.limit, options.windowSeconds, now);
+    if (account) {
+      this.consume([route, "account", account].join("|"), options.limit * ACCOUNT_LIMIT_MULTIPLIER, options.windowSeconds, now);
+    }
+    return true;
+  }
+
+  private consume(key: string, limit: number, windowSeconds: number, now: number) {
     const bucket = this.buckets.get(key);
     if (!bucket || bucket.expiresAt <= now) {
-      this.buckets.set(key, { count: 1, expiresAt: now + options.windowSeconds * 1000 });
-      return true;
+      this.buckets.set(key, { count: 1, expiresAt: now + windowSeconds * 1000 });
+      return;
     }
 
     bucket.count += 1;
-    if (bucket.count > options.limit) {
+    if (bucket.count > limit) {
       const retryAfter = Math.ceil((bucket.expiresAt - now) / 1000);
       throw new HttpException(
         `Too many requests. Try again in ${retryAfter} second(s).`,
         HttpStatus.TOO_MANY_REQUESTS
       );
     }
-
-    return true;
   }
 
-  private bucketKey(context: ExecutionContext, request: Request, options: RateLimitOptions) {
-    const route = `${context.getClass().name}.${context.getHandler().name}`;
-    const parts = [route, this.clientIp(request)];
-
-    if (options.perEmail) {
-      const body = request.body as { identifier?: unknown; email?: unknown } | undefined;
-      const account = body?.identifier ?? body?.email;
-      if (typeof account === "string") parts.push(account.trim().toLowerCase());
-    }
-
-    return parts.join("|");
+  private accountOf(request: Request) {
+    const body = request.body as { identifier?: unknown; email?: unknown } | undefined;
+    const account = body?.identifier ?? body?.email;
+    return typeof account === "string" ? account.trim().toLowerCase() || undefined : undefined;
   }
 
   private clientIp(request: Request) {
-    // Render and similar proxies forward the real client address here. Only the
-    // first hop is trusted, the rest of the chain is attacker-controlled.
+    // Cloudflare, in front of Render, overwrites this header with the address it
+    // actually sees. The first x-forwarded-for entry can be forged by the
+    // client, so it is only the fallback.
+    const cloudflare = request.header("cf-connecting-ip")?.trim();
+    if (cloudflare) return cloudflare;
+
     const forwarded = request.header("x-forwarded-for");
     const first = forwarded?.split(",")[0]?.trim();
     return first || request.ip || "unknown";

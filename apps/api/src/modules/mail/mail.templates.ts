@@ -172,6 +172,29 @@ export function paymentReminderTemplate(
   };
 }
 
+export function trainingCreatedTemplate(
+  name: string,
+  training: { title: string; teamName: string; when: string; location: string; notes?: string | null },
+  calendarUrl: string,
+): MailContent {
+  const notes = training.notes?.trim();
+  return {
+    category: "training",
+    subject: `Nuovo allenamento: ${training.when}`,
+    html: layout({
+      title: "Conferma la tua presenza",
+      preheader: `${training.title}, ${training.when}. Rispondi se ci sarai.`,
+      body:
+        paragraph(`Ciao ${name}, e' stato aggiunto un allenamento per la squadra ${training.teamName}.`) +
+        paragraph(`${training.title}: ${training.when}, ${training.location}.`) +
+        (notes ? paragraph(`Note: ${notes}`) : "") +
+        paragraph("Devi indicare se sarai presente o assente prima dell'inizio."),
+      action: { label: "Rispondi ora", url: calendarUrl },
+    }),
+    text: `Ciao ${name}, nuovo allenamento per la squadra ${training.teamName}. ${training.title}: ${training.when}, ${training.location}.${notes ? ` Note: ${notes}.` : ""} Indica se sarai presente o assente: ${calendarUrl}`,
+  };
+}
+
 export function testEmailTemplate(provider: string): MailContent {
   return {
     category: "test",

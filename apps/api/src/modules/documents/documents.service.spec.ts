@@ -2,6 +2,7 @@ import { ForbiddenException, NotFoundException } from "@nestjs/common";
 import { Role } from "@prisma/client";
 import { PrismaService } from "../../prisma/prisma.service";
 import { RequestUser } from "../../shared/auth/request-user.type";
+import { DocumentStorageService } from "../../shared/storage/document-storage.service";
 import { TenantService } from "../../shared/tenant/tenant.service";
 import { DocumentsService } from "./documents.service";
 
@@ -12,19 +13,25 @@ function userWith(role: Role, sub = "user-1"): RequestUser {
 }
 
 function setup(stored: { id: string; uploadedById: string } | null = { id: "doc-1", uploadedById: "owner-1" }) {
-  const deleteFn = jest.fn().mockResolvedValue({});
+  const deleteFn = jest.fn().mockResolvedValue({ storageKey: "s3:org/file" });
   const prisma = {
     document: { findFirst: jest.fn().mockResolvedValue(stored), delete: deleteFn },
   } as unknown as PrismaService;
   const tenant = { resolveForUserOrSlug: jest.fn().mockResolvedValue(ORG) } as unknown as TenantService;
-  return { service: new DocumentsService(prisma, tenant), deleteFn };
+  const storage = { remove: jest.fn() };
+  return {
+    service: new DocumentsService(prisma, tenant, storage as unknown as DocumentStorageService),
+    deleteFn,
+    storage,
+  };
 }
 
 describe("DocumentsService.remove", () => {
   it("lets a director delete any document of the organization", async () => {
-    const { service, deleteFn } = setup();
+    const { service, deleteFn, storage } = setup();
     await service.remove(userWith(Role.DIRECTOR), "doc-1");
-    expect(deleteFn).toHaveBeenCalledWith({ where: { id: "doc-1" } });
+    expect(deleteFn).toHaveBeenCalledWith(expect.objectContaining({ where: { id: "doc-1" } }));
+    expect(storage.remove).toHaveBeenCalledWith(["s3:org/file"]);
   });
 
   it("lets an uploader delete their own document", async () => {

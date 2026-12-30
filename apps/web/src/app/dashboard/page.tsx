@@ -266,6 +266,7 @@ function titleForRole(role: Role) {
   if (role === "SUPER_ADMIN") return "Panoramica Società";
   if (role === "DIRECTOR") return "Panoramica Club";
   if (role === "COACH") return "Panoramica Allenatore";
+  if (role === "PARENT") return "Panoramica Genitore";
   return "Panoramica Giocatore";
 }
 

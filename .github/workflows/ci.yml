@@ -12,6 +12,20 @@ concurrency:
 jobs:
   verify:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: basket
+          POSTGRES_PASSWORD: basket
+          POSTGRES_DB: basket_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U basket -d basket_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     steps:
       - uses: actions/checkout@v4
 
@@ -24,22 +38,29 @@ jobs:
           node-version: 22
           cache: pnpm
 
-      # --no-frozen-lockfile because pnpm defaults to a frozen lockfile in CI.
-      # Switch this back to a plain `pnpm install` once pnpm-lock.yaml is
-      # regenerated and committed.
       - name: Install dependencies
-        run: pnpm install --no-frozen-lockfile
+        run: pnpm install --frozen-lockfile
 
       # The API's types and tests import the generated Prisma client, so it has
       # to exist before anything is type-checked.
       - name: Generate Prisma client
         run: pnpm --filter @basket/api prisma:generate
 
+      - name: Lint
+        run: pnpm lint
+
       - name: Typecheck
         run: pnpm typecheck
 
       - name: Test
         run: pnpm --filter @basket/api test
+
+      - name: End-to-end test
+        run: |
+          pnpm --filter @basket/api prisma:deploy
+          pnpm test:e2e
+        env:
+          DATABASE_URL: postgresql://basket:basket@localhost:5432/basket_test?schema=public
 
       - name: Build
         run: pnpm build
